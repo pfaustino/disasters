@@ -505,17 +505,18 @@ export class Hud {
   }
 
   private onKeyDown(event: KeyboardEvent, handlers: HudHandlers): void {
+    if (event.code === 'Space') {
+      if (isTypingTarget(event.target)) return
+      if (event.repeat) return
+      event.preventDefault()
+      handlers.onPlayToggle()
+      return
+    }
     if (isEditableTarget(event.target)) return
     if (event.key === 'Escape' && this.placeFilterActive) {
       event.preventDefault()
       this.clearPlaceSearch()
       handlers.onClearPlace()
-      return
-    }
-    if (event.code === 'Space') {
-      if (event.repeat) return
-      event.preventDefault()
-      handlers.onPlayToggle()
       return
     }
     if (event.code === 'ArrowLeft' || event.code === 'ArrowRight') {
@@ -807,14 +808,20 @@ function applyTheme(theme: ThemeId): void {
   }
 }
 
-function isEditableTarget(target: EventTarget | null): boolean {
+function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false
   if (target.isContentEditable) return true
   const tag = target.tagName
   if (tag === 'TEXTAREA' || tag === 'SELECT') return true
   if (tag !== 'INPUT') return false
   const type = (target as HTMLInputElement).type
-  return type === 'text' || type === 'search' || type === 'checkbox' || type === 'range'
+  return type === 'text' || type === 'search'
+}
+
+function isEditableTarget(target: EventTarget | null): boolean {
+  if (isTypingTarget(target)) return true
+  if (!(target instanceof HTMLInputElement)) return false
+  return target.type === 'checkbox' || target.type === 'range'
 }
 
 function escapeHtml(value: string): string {
