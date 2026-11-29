@@ -352,10 +352,10 @@ function stepPlaceEvent(direction: -1 | 1): void {
     hud.setPlaceBoundHint(direction)
     return
   }
-  showPlaceMatch(next)
+  showPlaceMatch(next, true)
 }
 
-function showPlaceMatch(index: number): void {
+function showPlaceMatch(index: number, pan = false): void {
   const match = placeMatches[index]
   if (!match) return
   placeCursor = index
@@ -378,7 +378,8 @@ function showPlaceMatch(index: number): void {
   } else if (match.weather) {
     onWeather(match.weather)
   }
-  globe.lookAtLatLon(match.lat, match.lon)
+  if (pan) globe.lookAt(match.lat, match.lon)
+  else globe.lookAtLatLon(match.lat, match.lon)
   hud.setClock(playback.playhead)
   hud.setFraction(playback.fraction())
   if (placeHit) hud.setPlaceFilter(placeHit.name, placeMatches.length)
@@ -408,8 +409,10 @@ function stepEvent(direction: -1 | 1): void {
   globe.clearMarks()
   if (item.quake) {
     presentQuake(item.quake, true)
+    globe.lookAt(item.quake.lat, item.quake.lon)
   } else if (item.weather) {
     onWeather(item.weather)
+    globe.lookAt(item.weather.lat, item.weather.lon)
   }
   hud.setClock(playback.playhead)
   hud.setFraction(playback.fraction())
