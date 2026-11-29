@@ -358,6 +358,26 @@ dd {
   font-variant-numeric: tabular-nums;
 }
 
+.tz {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+  flex-shrink: 0;
+  color: #8b9aab;
+  font-size: 12px;
+}
+
+.tz select {
+  border: 1px solid #3a4a5c;
+  background: #121820;
+  color: #e8eef4;
+  padding: 4px 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
 .stats {
   display: flex;
   gap: 16px;
@@ -457,6 +477,18 @@ dd {
   .clock-row {
     flex-direction: column;
   }
+
+  .timeline .panel-head {
+    flex-wrap: wrap;
+  }
+
+  .timeline #clock {
+    flex: 1 0 100%;
+  }
+
+  .tz {
+    margin-left: 0;
+  }
 }
 
 /* Neo-brutalism: thick ink borders, hard offset shadows, poster color blocking. */
@@ -499,6 +531,7 @@ html[data-theme="neobrutal"] .place-hint,
 html[data-theme="neobrutal"] .place-count,
 html[data-theme="neobrutal"] .place-status,
 html[data-theme="neobrutal"] .volume,
+html[data-theme="neobrutal"] .tz,
 html[data-theme="neobrutal"] .stats,
 html[data-theme="neobrutal"] .density-legend,
 html[data-theme="neobrutal"] .layer-head,
@@ -535,6 +568,7 @@ html[data-theme="neobrutal"] button:active {
   box-shadow: 1px 1px 0 #111;
 }
 
+html[data-theme="neobrutal"] .tz select,
 html[data-theme="neobrutal"] .place-search input,
 html[data-theme="neobrutal"] .place-results {
   border: 3px solid #111;

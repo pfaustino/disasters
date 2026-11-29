@@ -33,10 +33,73 @@ function formatMag(event: QuakeEvent): string {
   return `Magnitude ${event.mag.toFixed(1)}${type}`
 }
 
-function formatTime(ms: number): string {
+const TIME_ZONE_KEY = 'world-disasters-timezone'
+
+const TIME_ZONES = [
+  { id: 'UTC', label: 'UTC' },
+  { id: 'America/Los_Angeles', label: 'Pacific' },
+  { id: 'America/Denver', label: 'Mountain' },
+  { id: 'America/Chicago', label: 'Central' },
+  { id: 'America/New_York', label: 'Eastern' },
+  { id: 'America/Anchorage', label: 'Alaska' },
+  { id: 'Pacific/Honolulu', label: 'Hawaii' },
+  { id: 'Europe/London', label: 'London' },
+  { id: 'Europe/Berlin', label: 'Central Europe' },
+  { id: 'Asia/Tokyo', label: 'Japan' },
+  { id: 'local', label: 'Local' },
+] as const
+
+type TimeZoneChoice = (typeof TIME_ZONES)[number]['id']
+
+function readStoredTimeZone(): TimeZoneChoice {
+  try {
+    const stored = localStorage.getItem(TIME_ZONE_KEY)
+    if (stored && TIME_ZONES.some((zone) => zone.id === stored)) return stored as TimeZoneChoice
+  } catch {
+    /* private mode */
+  }
+  return 'UTC'
+}
+
+function writeStoredTimeZone(id: TimeZoneChoice): void {
+  try {
+    localStorage.setItem(TIME_ZONE_KEY, id)
+  } catch {
+    /* private mode / quota */
+  }
+}
+
+function resolveTimeZone(id: TimeZoneChoice): string {
+  if (id !== 'local') return id
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+}
+
+let clockFormatter: Intl.DateTimeFormat | null = null
+let clockFormatterZone = ''
+
+function formatTime(ms: number, timeZone: string): string {
   const date = new Date(ms)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC')
+  if (!clockFormatter || clockFormatterZone !== timeZone) {
+    clockFormatterZone = timeZone
+    clockFormatter = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hourCycle: 'h23',
+      timeZoneName: 'short',
+    })
+  }
+  const parts = clockFormatter.formatToParts(date)
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? ''
+  let hour = part('hour')
+  if (hour === '24') hour = '00'
+  const zoneName = part('timeZoneName') || timeZone
+  return `${part('year')}-${part('month')}-${part('day')} ${hour}:${part('minute')}:${part('second')} ${zoneName}`
 }
 
 function formatNumber(value: number | null, fallback: string): string {
@@ -73,8 +136,16 @@ export class Hud {
   private placeHits: PlaceHit[] = []
   private placeFilterActive = false
   private placeName: string | null = null
+  private timeZoneId = readStoredTimeZone()
+  private clockMs = Number.NaN
+  private clockSecond = Number.NaN
+  private clockZone = ''
+  private shownEvent: QuakeEvent | WeatherEvent | null = null
 
   constructor(root: HTMLElement, handlers: HudHandlers) {
+    const zoneOptions = TIME_ZONES.map(
+      (zone) => `<option value="${zone.id}">${zone.label}</option>`,
+    ).join('')
     root.innerHTML = `
       <div class="hud-top">
         <section class="panel controls">
@@ -183,6 +254,10 @@ export class Hud {
         <div class="panel timeline">
           <header class="panel-head">
             <div id="clock">—</div>
+            <label class="tz">
+              Time zone
+              <select id="timezone">${zoneOptions}</select>
+            </label>
             <button type="button" class="panel-toggle" aria-expanded="true">Collapse</button>
           </header>
           <div class="panel-body">
@@ -345,6 +420,19 @@ export class Hud {
       this.hidePlaceResults()
     })
 
+    const zoneSelect = root.querySelector<HTMLSelectElement>('#timezone')
+    if (zoneSelect) {
+      zoneSelect.value = this.timeZoneId
+      zoneSelect.addEventListener('change', () => {
+        const next = zoneSelect.value
+        if (!TIME_ZONES.some((zone) => zone.id === next)) return
+        this.timeZoneId = next as TimeZoneChoice
+        writeStoredTimeZone(this.timeZoneId)
+        this.setClock(this.clockMs)
+        if (this.shownEvent) this.showEvent(this.shownEvent)
+      })
+    }
+
     this.scrubber.addEventListener('pointerdown', () => {
       this.seeking = true
     })
@@ -419,7 +507,17 @@ export class Hud {
   }
 
   setClock(ms: number): void {
-    this.clockEl.textContent = formatTime(ms)
+    this.clockMs = ms
+    if (!Number.isFinite(ms)) {
+      if (this.clockEl.textContent !== '—') this.clockEl.textContent = '—'
+      this.clockSecond = Number.NaN
+      return
+    }
+    const second = Math.floor(ms / 1000)
+    if (second === this.clockSecond && this.clockZone === this.timeZoneId) return
+    this.clockSecond = second
+    this.clockZone = this.timeZoneId
+    this.clockEl.textContent = this.formatClock(ms)
   }
 
   setFraction(fraction: number): void {
@@ -442,6 +540,7 @@ export class Hud {
   }
 
   showEvent(event: QuakeEvent | WeatherEvent): void {
+    this.shownEvent = event
     if ('kind' in event) {
       this.showWeather(event)
       return
@@ -471,7 +570,7 @@ export class Hud {
     this.cardEl.innerHTML = `
       <p class="mag">${escapeHtml(formatMag(event))}</p>
       <dl>
-        <div><dt>Time</dt><dd>${escapeHtml(formatTime(event.time))}</dd></div>
+        <div><dt>Time</dt><dd>${escapeHtml(this.formatClock(event.time))}</dd></div>
         <div><dt>Depth</dt><dd>${event.depthKm == null ? '—' : `${Math.round(event.depthKm)} km`}</dd></div>
         <div><dt>Deaths</dt><dd>${deaths}</dd></div>
         <div><dt>Tsunami</dt><dd>${event.tsunami ? 'yes' : 'no'}</dd></div>
@@ -521,7 +620,7 @@ export class Hud {
     this.cardEl.innerHTML = `
       <p class="mag ${kindClass}">${escapeHtml(headline)}</p>
       <dl>
-        <div><dt>Time</dt><dd>${escapeHtml(formatTime(event.time))}</dd></div>
+        <div><dt>Time</dt><dd>${escapeHtml(this.formatClock(event.time))}</dd></div>
         <div><dt>Deaths</dt><dd>${deaths}</dd></div>
         ${extra.join('')}
       </dl>
@@ -564,6 +663,10 @@ export class Hud {
     this.placeResults.hidden = true
     this.placeResults.innerHTML = ''
     this.placeInput.setAttribute('aria-expanded', 'false')
+  }
+
+  private formatClock(ms: number): string {
+    return formatTime(ms, resolveTimeZone(this.timeZoneId))
   }
 
   private syncDensityVisible(): void {
