@@ -16,6 +16,7 @@ import { Globe } from './globe/Globe.ts'
 import { Playback } from './timeline/Playback.ts'
 import { WeatherPlayback } from './timeline/WeatherPlayback.ts'
 import { Hud, type Mode } from './ui/Hud.ts'
+import { clearSequenceFields, clusterEarthquakes, isSequenceDependent } from './utils/earthquakeClustering.ts'
 
 const LIVE_DURATION_MS = 60_000
 const HISTORY_DURATION_MS = 120_000
@@ -44,6 +45,7 @@ let eventsShown = 0
 let maxMag = Number.NEGATIVE_INFINITY
 let deathsShown = 0
 let showQuakes = true
+let hideAftershocks = false
 let showTornadoes = true
 let showHurricanes = true
 let showFires = true
@@ -51,6 +53,7 @@ let placeHit: PlaceHit | null = null
 let placeMatches: PlaceMatch[] = []
 let placeCursor = -1
 let placeWaitingForMatches = false
+let quakeById = new Map<string, QuakeEvent>()
 
 type StepItem = {
   time: number
@@ -107,6 +110,11 @@ const hud = new Hud(hudRoot, {
     rematchPlaceFilter()
   },
   onShowMagLabels: (show) => globe.setShowMagLabels(show),
+  onHideAftershocks: (hide) => {
+    hideAftershocks = hide
+    globe.setHideAftershocks(hide)
+  },
+  onFocusQuake: (id) => focusQuake(id),
   onShowTornadoes: (show) => {
     showTornadoes = show
     globe.setShowTornadoes(show)
@@ -172,7 +180,12 @@ function setCatalogStatus(quakeCount: number): void {
 
 function applyCatalog(): void {
   const source = mode === 'live' ? liveEvents : historyEvents
+  for (let i = 0; i < source.length; i += 1) clearSequenceFields(source[i])
   const filtered = source.filter((event) => (event.mag ?? 0) >= minMag)
+  clusterEarthquakes(filtered)
+  quakeById = new Map(filtered.map((event) => [event.id, event]))
+  hud.setQuakes(filtered)
+  globe.setQuakes(filtered)
   playback.setEvents(
     filtered,
     mode === 'live' ? LIVE_DURATION_MS : HISTORY_DURATION_MS,
@@ -354,9 +367,7 @@ function showPlaceMatch(index: number): void {
   stepCursorPlayhead = playback.playhead
   globe.clearMarks()
   if (match.quake) {
-    globe.spawn(match.quake)
-    sounds.play(match.quake, playback.speed)
-    hud.showEvent(match.quake)
+    presentQuake(match.quake, true)
   } else if (match.weather) {
     onWeather(match.weather)
   }
@@ -389,9 +400,7 @@ function stepEvent(direction: -1 | 1): void {
   stepCursorPlayhead = playback.playhead
   globe.clearMarks()
   if (item.quake) {
-    globe.spawn(item.quake)
-    sounds.play(item.quake, playback.speed)
-    hud.showEvent(item.quake)
+    presentQuake(item.quake, true)
   } else if (item.weather) {
     onWeather(item.weather)
   }
@@ -399,10 +408,32 @@ function stepEvent(direction: -1 | 1): void {
   hud.setFraction(playback.fraction())
 }
 
-function onEvent(event: QuakeEvent): void {
-  globe.spawn(event)
-  sounds.play(event, playback.speed)
+function presentQuake(event: QuakeEvent, playSound: boolean): void {
+  if (!(hideAftershocks && isSequenceDependent(event))) globe.spawn(event)
+  if (playSound) sounds.play(event, playback.speed)
   hud.showEvent(event)
+  globe.focusSequence(event)
+}
+
+function focusQuake(id: string): void {
+  const event = quakeById.get(id)
+  if (!event) return
+  playback.playing = false
+  hud.setPlaying(false)
+  playback.seekToTime(event.time)
+  const quakeIndex = playback.events.indexOf(event)
+  if (quakeIndex >= 0) playback.index = quakeIndex + 1
+  weatherPlay.seekTo(event.time)
+  stepCursorPlayhead = playback.playhead
+  globe.clearMarks()
+  presentQuake(event, false)
+  globe.lookAtLatLon(event.lat, event.lon)
+  hud.setClock(playback.playhead)
+  hud.setFraction(playback.fraction())
+}
+
+function onEvent(event: QuakeEvent): void {
+  presentQuake(event, true)
   eventsShown += 1
   if (event.mag != null) maxMag = Math.max(maxMag, event.mag)
   if (event.deaths != null) deathsShown += event.deaths
@@ -412,6 +443,7 @@ function onEvent(event: QuakeEvent): void {
 function onWeather(event: WeatherEvent): void {
   globe.spawnWeather(event)
   hud.showEvent(event)
+  globe.focusSequence(null)
 }
 
 function syncLiveStorms(): void {

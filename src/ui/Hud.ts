@@ -23,6 +23,8 @@ export type HudHandlers = {
   onShowHurricaneLabels: (show: boolean) => void
   onShowFires: (show: boolean) => void
   onShowFireLabels: (show: boolean) => void
+  onHideAftershocks: (hide: boolean) => void
+  onFocusQuake: (id: string) => void
   onChoosePlace: (hit: PlaceHit) => void
   onClearPlace: () => void
 }
@@ -177,6 +179,7 @@ export class Hud {
   private clockSecond = Number.NaN
   private clockZone = ''
   private shownEvent: QuakeEvent | WeatherEvent | null = null
+  private readonly quakeById = new Map<string, QuakeEvent>()
 
   constructor(root: HTMLElement, handlers: HudHandlers) {
     const zoneOptions = TIME_ZONES.map(
@@ -243,6 +246,10 @@ export class Hud {
               <label class="check">
                 <input id="show-quake-labels" type="checkbox" checked />
                 <span class="vh">Earthquakes labels</span>
+              </label>
+              <label class="check span-row">
+                <input id="hide-aftershocks" type="checkbox" />
+                Hide aftershocks
               </label>
               <label class="check">
                 <input id="show-tornadoes" type="checkbox" checked />
@@ -397,6 +404,16 @@ export class Hud {
     root.querySelector<HTMLInputElement>('#show-quake-labels')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onShowMagLabels(target.checked)
+    })
+    root.querySelector<HTMLInputElement>('#hide-aftershocks')?.addEventListener('change', (event) => {
+      const target = event.target as HTMLInputElement
+      handlers.onHideAftershocks(target.checked)
+    })
+    this.cardEl.addEventListener('click', (event) => {
+      const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-quake-id]')
+      const id = button?.dataset.quakeId
+      if (!id) return
+      handlers.onFocusQuake(id)
     })
     root.querySelector<HTMLInputElement>('#show-tornadoes')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
@@ -582,6 +599,11 @@ export class Hud {
     this.density.setMarks(marks)
   }
 
+  setQuakes(events: QuakeEvent[]): void {
+    this.quakeById.clear()
+    for (let i = 0; i < events.length; i += 1) this.quakeById.set(events[i].id, events[i])
+  }
+
   showEvent(event: QuakeEvent | WeatherEvent): void {
     this.shownEvent = event
     if ('kind' in event) {
@@ -612,6 +634,7 @@ export class Hud {
     this.cardTitleEl.textContent = event.place
     this.cardEl.innerHTML = `
       <p class="mag">${escapeHtml(formatMag(event))}</p>
+      ${this.sequenceControl(event)}
       <dl>
         <div><dt>Time</dt><dd>${escapeHtml(this.formatClock(event.time))}</dd></div>
         <div><dt>Depth</dt><dd>${event.depthKm == null ? '—' : `${Math.round(event.depthKm)} km`}</dd></div>
@@ -621,6 +644,39 @@ export class Hud {
       </dl>
       ${link}
     `
+  }
+
+  private sequenceControl(event: QuakeEvent): string {
+    if (event.sequenceRole === 'mainshock') {
+      const ids = event.childIds ?? []
+      let aftershocks = 0
+      let foreshocks = 0
+      for (let i = 0; i < ids.length; i += 1) {
+        const child = this.quakeById.get(ids[i])
+        if (child?.sequenceRole === 'foreshock') foreshocks += 1
+        else aftershocks += 1
+      }
+      const parts: string[] = []
+      if (aftershocks > 0) {
+        const max =
+          event.maxAftershockMag != null ? ` (max M ${event.maxAftershockMag.toFixed(1)})` : ''
+        const word = aftershocks === 1 ? 'aftershock' : 'aftershocks'
+        parts.push(`+${aftershocks.toLocaleString('en-US')} ${word}${max}`)
+      }
+      if (foreshocks > 0) {
+        const word = foreshocks === 1 ? 'foreshock' : 'foreshocks'
+        parts.push(`${foreshocks.toLocaleString('en-US')} ${word}`)
+      }
+      const label = `Sequence: ${parts.join(', ')}`
+      return `<button type="button" class="sequence-btn" data-quake-id="${escapeHtml(event.id)}">${escapeHtml(label)}</button>`
+    }
+    if (event.sequenceRole !== 'aftershock' && event.sequenceRole !== 'foreshock') return ''
+    const parent = event.parentId ? this.quakeById.get(event.parentId) : undefined
+    if (!parent) return ''
+    const word = event.sequenceRole === 'foreshock' ? 'Foreshock' : 'Aftershock'
+    const mag = parent.mag == null ? '—' : parent.mag.toFixed(1)
+    const label = `${word} of M ${mag} — ${parent.place}`
+    return `<button type="button" class="sequence-btn" data-quake-id="${escapeHtml(parent.id)}">${escapeHtml(label)}</button>`
   }
 
   private showWeather(event: WeatherEvent): void {

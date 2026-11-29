@@ -13,6 +13,7 @@ import { FirePool } from './FirePool.ts'
 import { HurricanePool } from './HurricanePool.ts'
 import { MagLabelPool } from './MagLabels.ts'
 import { RipplePool } from './RipplePool.ts'
+import { SequenceArcs } from './SequenceArcs.ts'
 import { StormLabelPool } from './StormLabels.ts'
 import { TornadoPool } from './TornadoPool.ts'
 
@@ -26,9 +27,16 @@ export class Globe {
   readonly hurricanes: HurricanePool
   readonly fires: FirePool
   readonly stormLabels: StormLabelPool
+  readonly arcs: SequenceArcs
   private readonly scene = new THREE.Scene()
   private readonly pacificPos = new THREE.Vector3()
   private readonly container: HTMLElement
+  private readonly quakeById = new Map<string, QuakeEvent>()
+  private readonly raycaster = new THREE.Raycaster()
+  private readonly pointer = new THREE.Vector2()
+  private selectedId: string | null = null
+  private arcMainId: string | null = null
+  private hoverMainId: string | null = null
 
   private pinchStart = 0
   private pinching = false
@@ -82,9 +90,32 @@ export class Globe {
     this.fires = new FirePool(this.stormLabels)
     this.scene.add(this.fires.group)
     this.scene.add(this.stormLabels.group)
+    this.arcs = new SequenceArcs()
+    this.scene.add(this.arcs.group)
 
     this.bindPinchZoom()
+    this.renderer.domElement.addEventListener('pointermove', this.onPointerMove)
+    this.renderer.domElement.addEventListener('pointerleave', this.onPointerLeave)
     window.addEventListener('resize', this.onResize)
+  }
+
+  setQuakes(events: QuakeEvent[]): void {
+    this.quakeById.clear()
+    for (let i = 0; i < events.length; i += 1) this.quakeById.set(events[i].id, events[i])
+  }
+
+  setHideAftershocks(hide: boolean): void {
+    this.ripples.hideDependents = hide
+    this.labels.hideDependents = hide
+    if (!hide) return
+    this.ripples.clearDependents()
+    this.labels.clearDependents()
+  }
+
+  focusSequence(event: QuakeEvent | null): void {
+    this.selectedId = event?.id ?? null
+    this.hoverMainId = null
+    this.drawSequence(mainIdOf(event))
   }
 
   spawn(event: QuakeEvent): void {
@@ -150,6 +181,10 @@ export class Globe {
     this.hurricanes.clear()
     this.fires.clear()
     this.stormLabels.clear()
+    this.arcs.clear()
+    this.arcMainId = null
+    this.selectedId = null
+    this.hoverMainId = null
   }
 
   resetToPacific(): void {
@@ -180,9 +215,69 @@ export class Globe {
 
   dispose(): void {
     window.removeEventListener('resize', this.onResize)
+    this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove)
+    this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeave)
     this.unbindPinchZoom()
+    this.arcs.dispose()
     this.controls.dispose()
     this.renderer.dispose()
+  }
+
+  private drawSequence(mainId: string | null): void {
+    if (mainId === this.arcMainId) return
+    this.arcMainId = mainId
+    if (mainId == null) {
+      this.arcs.clear()
+      return
+    }
+    const mainshock = this.quakeById.get(mainId)
+    const ids = mainshock?.childIds
+    if (!mainshock || !ids || ids.length === 0) {
+      this.arcs.clear()
+      this.arcMainId = null
+      return
+    }
+    const children: QuakeEvent[] = []
+    for (let i = 0; i < ids.length; i += 1) {
+      const child = this.quakeById.get(ids[i])
+      if (child) children.push(child)
+    }
+    this.arcs.set(mainshock, children)
+  }
+
+  private onPointerMove = (event: PointerEvent): void => {
+    if (event.buttons !== 0) return
+    const quake = this.pickQuake(event)
+    const mainId = mainIdOf(quake)
+    if (mainId === this.hoverMainId) return
+    this.hoverMainId = mainId
+    if (mainId != null) {
+      this.drawSequence(mainId)
+      return
+    }
+    this.drawSequence(mainIdOf(this.selectedId ? this.quakeById.get(this.selectedId) ?? null : null))
+  }
+
+  private onPointerLeave = (): void => {
+    if (this.hoverMainId == null) return
+    this.hoverMainId = null
+    this.drawSequence(mainIdOf(this.selectedId ? this.quakeById.get(this.selectedId) ?? null : null))
+  }
+
+  private pickQuake(event: PointerEvent): QuakeEvent | null {
+    const rect = this.renderer.domElement.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return null
+    this.pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1
+    this.pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1
+    this.raycaster.setFromCamera(this.pointer, this.camera)
+    const hits = this.raycaster.intersectObjects(this.ripples.group.children, false)
+    for (let i = 0; i < hits.length; i += 1) {
+      const id = hits[i].object.userData.quakeId
+      if (typeof id !== 'string' || id.length === 0) continue
+      const quake = this.quakeById.get(id)
+      if (quake) return quake
+    }
+    return null
   }
 
   private makeEarth(): THREE.Mesh {
@@ -265,6 +360,13 @@ export class Globe {
     this.camera.updateProjectionMatrix()
     this.renderer.setSize(width, height)
   }
+}
+
+function mainIdOf(event: QuakeEvent | null | undefined): string | null {
+  if (!event) return null
+  if (event.sequenceRole === 'mainshock') return event.id
+  if (event.sequenceRole === 'aftershock' || event.sequenceRole === 'foreshock') return event.parentId ?? null
+  return null
 }
 
 function touchDistance(a: Touch, b: Touch): number {

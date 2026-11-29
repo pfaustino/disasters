@@ -62,3 +62,16 @@ export function depthToOpacity(depthKm: number | null): number {
   const d = depthKm ?? 10
   return 0.92 - 0.5 * Math.min(1, d / 300)
 }
+
+/** Stable ±0.015° offset so stacked aftershocks do not share one rounded coordinate. */
+export function sequenceJitter(id: string): { lat: number; lon: number } {
+  let hash = 2166136261
+  for (let i = 0; i < id.length; i += 1) {
+    hash ^= id.charCodeAt(i)
+    hash = Math.imul(hash, 16777619)
+  }
+  const bits = hash >>> 0
+  const angle = ((bits & 0xffff) / 0xffff) * Math.PI * 2
+  const radius = (((bits >>> 16) & 0xffff) / 0xffff) * 0.015
+  return { lat: Math.cos(angle) * radius, lon: Math.sin(angle) * radius }
+}

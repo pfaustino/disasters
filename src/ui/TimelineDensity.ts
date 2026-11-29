@@ -1,4 +1,5 @@
 import type { QuakeEvent, WeatherEvent } from '../data/types.ts'
+import { isSequenceDependent } from '../utils/earthquakeClustering.ts'
 
 const QUAKE_RGB = '232, 168, 124'
 const TORNADO_RGB = '212, 165, 116'
@@ -68,6 +69,7 @@ export class TimelineDensity {
     if (!marks || !Number.isFinite(marks.start) || marks.end <= marks.start) return
 
     const quakes = new Uint16Array(width)
+    const dependents = new Uint16Array(width)
     const tornadoes = new Uint16Array(width)
     const storms = new Uint16Array(width)
     const fires = new Uint16Array(width)
@@ -76,7 +78,9 @@ export class TimelineDensity {
     const quakeList = marks.quakes
     const quakeCap = this.showQuakes ? Math.min(quakeList.length, 50_000) : 0
     for (let i = 0; i < quakeCap; i += 1) {
-      bump(quakes, xAt(quakeList[i].time, marks.start, span, width))
+      const event = quakeList[i]
+      const bins = isSequenceDependent(event) ? dependents : quakes
+      bump(bins, xAt(event.time, marks.start, span, width))
     }
 
     const weather = marks.weather
@@ -107,7 +111,10 @@ export class TimelineDensity {
       for (let x = first; x <= last; x += 1) bump(storms, x)
     }
 
-    if (this.showQuakes) strokeLane(ctx, quakes, 0, laneH, width, QUAKE_RGB)
+    if (this.showQuakes) {
+      strokeLane(ctx, dependents, 0, laneH, width, QUAKE_RGB, 0.5, 0.45)
+      strokeLane(ctx, quakes, 0, laneH, width, QUAKE_RGB, 1, 1)
+    }
     if (this.showTornadoes) strokeLane(ctx, tornadoes, laneH, laneH, width, TORNADO_RGB)
     if (this.showHurricanes) strokeLane(ctx, storms, laneH * 2, laneH, width, STORM_RGB)
     if (this.showFires) strokeLane(ctx, fires, laneH * 3, laneH, width, FIRE_RGB)
@@ -144,13 +151,16 @@ function strokeLane(
   h: number,
   width: number,
   rgb: string,
+  heightScale = 1,
+  alphaScale = 1,
 ): void {
-  const top = y + 1
-  const barH = Math.max(1, h - 2)
+  const fullH = Math.max(1, h - 2)
+  const barH = Math.max(1, fullH * heightScale)
+  const top = y + 1 + (fullH - barH)
   for (let x = 0; x < width; x += 1) {
     const count = bins[x]
     if (count === 0) continue
-    const alpha = Math.min(0.95, 0.28 + 0.22 * Math.log2(count + 1))
+    const alpha = Math.min(0.95, (0.28 + 0.22 * Math.log2(count + 1)) * alphaScale)
     ctx.fillStyle = `rgba(${rgb}, ${alpha})`
     ctx.fillRect(x, top, 1, barH)
   }

@@ -262,6 +262,19 @@ body {
   min-height: 22px;
 }
 
+.layer-grid .span-row {
+  grid-column: 1 / -1;
+}
+
+.sequence-btn {
+  display: block;
+  width: 100%;
+  margin: 0 0 10px;
+  text-align: left;
+  white-space: normal;
+  line-height: 1.3;
+}
+
 .layer-head {
   color: #8b9aab;
   font-size: 11px;

@@ -34,6 +34,8 @@ export type WeatherEvent = {
 
 export type PagerAlert = 'green' | 'yellow' | 'orange' | 'red'
 
+export type SequenceRole = 'mainshock' | 'foreshock' | 'aftershock' | 'isolated'
+
 export type QuakeEvent = {
   id: string
   lat: number
@@ -53,6 +55,10 @@ export type QuakeEvent = {
   pagerAlert: PagerAlert | null
   country: string | null
   url: string | null
+  sequenceRole?: SequenceRole
+  parentId?: string
+  childIds?: string[]
+  maxAftershockMag?: number
 }
 
 export type UsgsFeature = {

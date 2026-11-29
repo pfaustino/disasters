@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { QuakeEvent } from '../data/types.ts'
+import { isSequenceDependent } from '../utils/earthquakeClustering.ts'
 import {
   GLOBE_RADIUS,
   depthToColor,
@@ -7,6 +8,7 @@ import {
   latLonToVector3,
   magToLifetime,
   magToRadius,
+  sequenceJitter,
 } from './geo.ts'
 
 type RippleKind = 'blip' | 'deaths' | 'tsunami'
@@ -15,6 +17,8 @@ type Slot = {
   mesh: THREE.Mesh
   material: THREE.MeshBasicMaterial
   active: boolean
+  dependent: boolean
+  expand: boolean
   age: number
   lifetime: number
   maxScale: number
@@ -28,6 +32,7 @@ const SURFACE_LIFT = 1.006
 export class RipplePool {
   readonly group = new THREE.Group()
   enabled = true
+  hideDependents = false
   private readonly blips: Slot[]
   private readonly rings: Slot[]
   private readonly tmpPos = new THREE.Vector3()
@@ -46,8 +51,12 @@ export class RipplePool {
 
   spawn(event: QuakeEvent): void {
     if (!this.enabled) return
+    const dependent = isSequenceDependent(event)
+    if (dependent && this.hideDependents) return
     const mag = event.mag ?? 4
-    this.spawnSlot(this.blips, 'blip', event, magToRadius(mag), magToLifetime(mag))
+    const radius = magToRadius(mag) * (dependent ? 0.65 : 1)
+    this.spawnSlot(this.blips, 'blip', event, radius, magToLifetime(mag), dependent)
+    if (dependent) return
     if (event.deaths != null && event.deaths > 0) {
       this.spawnSlot(
         this.rings,
@@ -55,6 +64,7 @@ export class RipplePool {
         event,
         magToRadius(mag) * 1.45,
         magToLifetime(mag) * 1.7,
+        false,
       )
     }
     if (event.tsunami) {
@@ -64,8 +74,14 @@ export class RipplePool {
         event,
         magToRadius(mag) * 1.2,
         magToLifetime(mag) * 1.35,
+        false,
       )
     }
+  }
+
+  clearDependents(): void {
+    this.dropDependents(this.blips)
+    this.dropDependents(this.rings)
   }
 
   update(dtSec: number): void {
@@ -98,6 +114,8 @@ export class RipplePool {
         mesh,
         material,
         active: false,
+        dependent: false,
+        expand: true,
         age: 0,
         lifetime: 1,
         maxScale: 0.05,
@@ -113,12 +131,19 @@ export class RipplePool {
     event: QuakeEvent,
     maxScale: number,
     lifetime: number,
+    dependent: boolean,
   ): void {
     const slot = this.nextSlot(pool, kind)
-    latLonToVector3(event.lat, event.lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
+    const jitter = dependent ? sequenceJitter(event.id) : null
+    const lat = event.lat + (jitter?.lat ?? 0)
+    const lon = event.lon + (jitter?.lon ?? 0)
+    latLonToVector3(lat, lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
     slot.mesh.position.copy(this.tmpPos)
     slot.mesh.lookAt(0, 0, 0)
-    slot.mesh.scale.setScalar(0.004)
+    slot.mesh.userData.quakeId = event.id
+    slot.expand = !dependent
+    slot.dependent = dependent
+    slot.mesh.scale.setScalar(dependent ? Math.max(0.004, maxScale) : 0.004)
     slot.mesh.visible = true
     slot.active = true
     slot.age = 0
@@ -134,7 +159,7 @@ export class RipplePool {
     } else {
       depthToColor(event.depthKm, this.tmpColor)
       slot.material.color.copy(this.tmpColor)
-      slot.startOpacity = depthToOpacity(event.depthKm)
+      slot.startOpacity = dependent ? 0.55 : depthToOpacity(event.depthKm)
     }
     slot.material.opacity = slot.startOpacity
   }
@@ -157,15 +182,26 @@ export class RipplePool {
         this.deactivate(slot)
         continue
       }
+      const fade = slot.startOpacity * (1 - t)
+      slot.material.opacity = fade
+      if (!slot.expand) continue
       const eased = 1 - (1 - t) * (1 - t)
       slot.mesh.scale.setScalar(0.004 + slot.maxScale * eased)
-      slot.material.opacity = slot.startOpacity * (1 - t)
+    }
+  }
+
+  private dropDependents(pool: Slot[]): void {
+    for (let i = 0; i < pool.length; i += 1) {
+      if (pool[i].active && pool[i].dependent) this.deactivate(pool[i])
     }
   }
 
   private deactivate(slot: Slot): void {
     slot.active = false
+    slot.dependent = false
+    slot.expand = true
     slot.mesh.visible = false
+    slot.mesh.userData.quakeId = ''
     slot.material.opacity = 0
   }
 }
