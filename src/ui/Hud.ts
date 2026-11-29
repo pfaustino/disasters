@@ -107,6 +107,42 @@ function formatNumber(value: number | null, fallback: string): string {
   return value.toLocaleString('en-US')
 }
 
+const MAG_SLIDER_MIN = 25
+const MAG_SLIDER_MAX = 90
+const SPEED_MIN = 0.25
+const SPEED_MAX = 60
+const SPEED_SLIDER_MAX = 1000
+
+function magFromSlider(value: number): number {
+  const tenths = Math.min(MAG_SLIDER_MAX, Math.max(MAG_SLIDER_MIN, Math.round(value)))
+  return tenths / 10
+}
+
+function formatMagThreshold(mag: number): string {
+  return `M ≥ ${mag.toFixed(1)}`
+}
+
+function speedFromSlider(value: number): number {
+  const unit = Math.min(SPEED_SLIDER_MAX, Math.max(0, value)) / SPEED_SLIDER_MAX
+  if (unit <= 0) return SPEED_MIN
+  if (unit >= 1) return SPEED_MAX
+  const speed = SPEED_MIN * Math.pow(SPEED_MAX / SPEED_MIN, unit)
+  if (speed >= 10) return Math.round(speed)
+  return Math.round(speed * 100) / 100
+}
+
+function sliderFromSpeed(speed: number): number {
+  const clamped = Math.min(SPEED_MAX, Math.max(SPEED_MIN, speed))
+  const unit = Math.log(clamped / SPEED_MIN) / Math.log(SPEED_MAX / SPEED_MIN)
+  return Math.round(unit * SPEED_SLIDER_MAX)
+}
+
+function formatSpeed(speed: number): string {
+  if (speed >= 10) return `${Math.round(speed)}×`
+  const rounded = Math.round(speed * 100) / 100
+  return `${rounded}×`
+}
+
 export class Hud {
   private readonly clockEl: HTMLElement
   private readonly statusEl: HTMLElement
@@ -173,18 +209,14 @@ export class Hud {
               <button type="button" data-mode="live">Live week</button>
               <button type="button" data-mode="history" class="active">History 1900+</button>
             </div>
-            <div class="row" role="group" aria-label="Minimum magnitude">
-              <button type="button" data-mag="2.5" class="active">M ≥ 2.5</button>
-              <button type="button" data-mag="4">M ≥ 4</button>
-              <button type="button" data-mag="6">M ≥ 6</button>
-            </div>
-            <div class="row" role="group" aria-label="Playback speed">
-              <button type="button" data-speed="0.25">0.25×</button>
-              <button type="button" data-speed="0.5">0.5×</button>
-              <button type="button" data-speed="1" class="active">1×</button>
-              <button type="button" data-speed="10">10×</button>
-              <button type="button" data-speed="60">60×</button>
-            </div>
+            <label class="slider-row">
+              <span id="mag-readout">M ≥ 2.5</span>
+              <input id="min-mag" type="range" min="25" max="90" step="1" value="25" aria-label="Minimum magnitude" />
+            </label>
+            <label class="slider-row">
+              <span id="speed-readout">1×</span>
+              <input id="speed" type="range" min="0" max="1000" step="1" value="253" aria-label="Playback speed" />
+            </label>
             <div class="row">
               <button type="button" id="play-toggle" title="Space" aria-keyshortcuts="Space">Pause</button>
               <button type="button" id="reset-view">Pacific view</button>
@@ -313,18 +345,29 @@ export class Hud {
         handlers.onMode(button.dataset.mode as Mode)
       })
     })
-    root.querySelectorAll<HTMLButtonElement>('[data-mag]').forEach((button) => {
-      button.addEventListener('click', () => {
-        this.setToggleGroup('[data-mag]', button)
-        handlers.onMinMag(Number(button.dataset.mag))
-      })
+    const magInput = root.querySelector<HTMLInputElement>('#min-mag')
+    const magReadout = root.querySelector<HTMLElement>('#mag-readout')
+    const speedInput = root.querySelector<HTMLInputElement>('#speed')
+    const speedReadout = root.querySelector<HTMLElement>('#speed-readout')
+    if (speedInput) speedInput.value = String(sliderFromSpeed(1))
+    const publishMag = () => {
+      if (!magInput || !magReadout) return
+      const mag = magFromSlider(Number(magInput.value))
+      magReadout.textContent = formatMagThreshold(mag)
+      handlers.onMinMag(mag)
+    }
+    const publishSpeed = () => {
+      if (!speedInput || !speedReadout) return
+      const speed = speedFromSlider(Number(speedInput.value))
+      speedReadout.textContent = formatSpeed(speed)
+      handlers.onSpeed(speed)
+    }
+    magInput?.addEventListener('input', () => {
+      if (!magInput || !magReadout) return
+      magReadout.textContent = formatMagThreshold(magFromSlider(Number(magInput.value)))
     })
-    root.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((button) => {
-      button.addEventListener('click', () => {
-        this.setToggleGroup('[data-speed]', button)
-        handlers.onSpeed(Number(button.dataset.speed))
-      })
-    })
+    magInput?.addEventListener('change', publishMag)
+    speedInput?.addEventListener('input', publishSpeed)
     const theme = readStoredTheme()
     applyTheme(theme)
     root.querySelectorAll<HTMLButtonElement>('[data-theme-choice]').forEach((button) => {
@@ -715,7 +758,7 @@ function isEditableTarget(target: EventTarget | null): boolean {
   if (tag === 'TEXTAREA' || tag === 'SELECT') return true
   if (tag !== 'INPUT') return false
   const type = (target as HTMLInputElement).type
-  return type === 'text' || type === 'search' || type === 'checkbox'
+  return type === 'text' || type === 'search' || type === 'checkbox' || type === 'range'
 }
 
 function escapeHtml(value: string): string {

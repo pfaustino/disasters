@@ -390,6 +390,29 @@ dd {
   font-weight: 650;
 }
 
+.slider-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 8px;
+  color: #8b9aab;
+  font-size: 12px;
+}
+
+.slider-row span {
+  flex: 0 0 4.6rem;
+  color: #e8eef4;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.slider-row input {
+  flex: 1;
+  margin: 0;
+  min-width: 0;
+  touch-action: pan-x;
+}
+
 .sound-row {
   align-items: center;
 }
@@ -531,6 +554,7 @@ html[data-theme="neobrutal"] .place-hint,
 html[data-theme="neobrutal"] .place-count,
 html[data-theme="neobrutal"] .place-status,
 html[data-theme="neobrutal"] .volume,
+html[data-theme="neobrutal"] .slider-row,
 html[data-theme="neobrutal"] .tz,
 html[data-theme="neobrutal"] .stats,
 html[data-theme="neobrutal"] .density-legend,
@@ -540,6 +564,7 @@ html[data-theme="neobrutal"] dt {
 }
 
 html[data-theme="neobrutal"] .stats strong,
+html[data-theme="neobrutal"] .slider-row span,
 html[data-theme="neobrutal"] .check,
 html[data-theme="neobrutal"] dd {
   color: #111;
@@ -604,6 +629,7 @@ html[data-theme="neobrutal"] .mag.hurricane { color: #004a8a; }
 html[data-theme="neobrutal"] .mag.fire { color: #c42800; }
 
 html[data-theme="neobrutal"] #scrubber,
+html[data-theme="neobrutal"] .slider-row input,
 html[data-theme="neobrutal"] .volume input {
   accent-color: #ff3d8a;
 }

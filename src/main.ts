@@ -162,7 +162,7 @@ function setCatalogStatus(quakeCount: number): void {
     else if (weather[i].kind === 'hurricane') hurricanes += 1
     else fires += 1
   }
-  const parts = [`${catalogLabel()}: ${quakeCount.toLocaleString('en-US')} events at M ≥ ${minMag}`]
+  const parts = [`${catalogLabel()}: ${quakeCount.toLocaleString('en-US')} events at M ≥ ${minMag.toFixed(1)}`]
   parts.push(`${tornadoes.toLocaleString('en-US')} tornadoes`)
   parts.push(`${hurricanes.toLocaleString('en-US')} hurricanes/typhoons`)
   parts.push(`${fires.toLocaleString('en-US')} fires`)
