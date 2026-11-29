@@ -38,6 +38,15 @@ export class Globe {
   private arcMainId: string | null = null
   private hoverMainId: string | null = null
 
+  private readonly lookFrom = new THREE.Vector3()
+  private readonly lookTo = new THREE.Vector3()
+  private readonly sphFrom = new THREE.Spherical()
+  private readonly sphTo = new THREE.Spherical()
+  private readonly sphNow = new THREE.Spherical()
+  private looking = false
+  private lookElapsed = 0
+  private lookDuration = 1
+  private userHolding = false
   private pinchStart = 0
   private pinching = false
 
@@ -74,6 +83,8 @@ export class Globe {
     this.controls.touches.ONE = THREE.TOUCH.ROTATE
     this.controls.touches.TWO = THREE.TOUCH.PAN
     this.controls.update()
+    this.controls.addEventListener('start', this.onControlStart)
+    this.controls.addEventListener('end', this.onControlEnd)
 
     this.scene.add(this.makeEarth())
     this.scene.add(this.makeAtmosphere())
@@ -188,18 +199,40 @@ export class Globe {
   }
 
   resetToPacific(): void {
+    this.cancelLook()
     this.camera.position.copy(this.pacificPos)
     this.controls.target.set(0, 0, 0)
     this.controls.update()
   }
 
   lookAtLatLon(lat: number, lon: number): void {
+    this.cancelLook()
     latLonToVector3(lat, lon, PLACE_CAMERA_DISTANCE, this.camera.position)
     this.controls.target.set(0, 0, 0)
     this.controls.update()
   }
 
+  /** Smooth turn toward a point, keeping the current zoom. A drag cancels it. */
+  lookAt(lat: number, lon: number): void {
+    if (this.userHolding) return
+    this.lookFrom.copy(this.camera.position)
+    const radius = this.lookFrom.length()
+    if (radius < 0.01) return
+    latLonToVector3(lat, lon, radius, this.lookTo)
+    const cos = THREE.MathUtils.clamp(this.lookFrom.dot(this.lookTo) / (radius * radius), -1, 1)
+    const deg = Math.acos(cos) * (180 / Math.PI)
+    if (deg < 2) return
+    this.lookElapsed = 0
+    this.lookDuration = 0.45 + 1.6 * Math.min(1, deg / 160)
+    this.looking = true
+  }
+
+  cancelLook(): void {
+    this.looking = false
+  }
+
   update(dtSec: number): void {
+    if (this.looking) this.advanceLook(dtSec)
     this.ripples.update(dtSec)
     this.labels.update(dtSec)
     this.tornadoes.update(dtSec)
@@ -218,9 +251,36 @@ export class Globe {
     this.renderer.domElement.removeEventListener('pointermove', this.onPointerMove)
     this.renderer.domElement.removeEventListener('pointerleave', this.onPointerLeave)
     this.unbindPinchZoom()
+    this.controls.removeEventListener('start', this.onControlStart)
+    this.controls.removeEventListener('end', this.onControlEnd)
     this.arcs.dispose()
     this.controls.dispose()
     this.renderer.dispose()
+  }
+
+  private advanceLook(dtSec: number): void {
+    this.lookElapsed += dtSec
+    const t = Math.min(1, this.lookElapsed / this.lookDuration)
+    const eased = t * t * (3 - 2 * t)
+    this.sphFrom.setFromVector3(this.lookFrom)
+    this.sphTo.setFromVector3(this.lookTo)
+    let dTheta = this.sphTo.theta - this.sphFrom.theta
+    if (dTheta > Math.PI) dTheta -= Math.PI * 2
+    if (dTheta < -Math.PI) dTheta += Math.PI * 2
+    this.sphNow.radius = this.sphFrom.radius + (this.sphTo.radius - this.sphFrom.radius) * eased
+    this.sphNow.phi = this.sphFrom.phi + (this.sphTo.phi - this.sphFrom.phi) * eased
+    this.sphNow.theta = this.sphFrom.theta + dTheta * eased
+    this.camera.position.setFromSpherical(this.sphNow)
+    if (t >= 1) this.looking = false
+  }
+
+  private onControlStart = (): void => {
+    this.looking = false
+    this.userHolding = true
+  }
+
+  private onControlEnd = (): void => {
+    this.userHolding = false
   }
 
   private drawSequence(mainId: string | null): void {
@@ -332,6 +392,7 @@ export class Globe {
       return
     }
     this.pinching = true
+    this.looking = false
     this.pinchStart = touchDistance(event.touches[0], event.touches[1])
     this.controls.enableRotate = false
   }

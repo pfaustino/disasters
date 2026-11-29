@@ -46,6 +46,8 @@ let maxMag = Number.NEGATIVE_INFINITY
 let deathsShown = 0
 let showQuakes = true
 let hideAftershocks = false
+let followEvents = false
+let followUntil = 0
 let showTornadoes = true
 let showHurricanes = true
 let showFires = true
@@ -113,6 +115,11 @@ const hud = new Hud(hudRoot, {
   onHideAftershocks: (hide) => {
     hideAftershocks = hide
     globe.setHideAftershocks(hide)
+  },
+  onFollowEvents: (follow) => {
+    followEvents = follow
+    followUntil = 0
+    if (!follow) globe.cancelLook()
   },
   onFocusQuake: (id) => focusQuake(id),
   onShowTornadoes: (show) => {
@@ -408,6 +415,27 @@ function stepEvent(direction: -1 | 1): void {
   hud.setFraction(playback.fraction())
 }
 
+const FOLLOW_HOLD_MS = 780
+
+type FollowTarget = { lat: number; lon: number; score: number }
+
+let pendingFollow: FollowTarget | null = null
+
+function considerFollow(lat: number, lon: number, score: number): void {
+  if (!followEvents || score < 0) return
+  if (!pendingFollow || score > pendingFollow.score) pendingFollow = { lat, lon, score }
+}
+
+function flushFollow(): void {
+  const next = pendingFollow
+  pendingFollow = null
+  if (!next || !followEvents || !playback.playing) return
+  const now = performance.now()
+  if (next.score < 8 && now < followUntil) return
+  globe.lookAt(next.lat, next.lon)
+  followUntil = now + FOLLOW_HOLD_MS
+}
+
 function presentQuake(event: QuakeEvent, playSound: boolean): void {
   if (!(hideAftershocks && isSequenceDependent(event))) globe.spawn(event)
   if (playSound) sounds.play(event, playback.speed)
@@ -434,6 +462,12 @@ function focusQuake(id: string): void {
 
 function onEvent(event: QuakeEvent): void {
   presentQuake(event, true)
+  if (!(hideAftershocks && isSequenceDependent(event))) {
+    let score = event.mag ?? 0
+    if (event.deaths != null && event.deaths > 0) score += 4
+    if ((event.mag ?? 0) >= 7) score += 3
+    considerFollow(event.lat, event.lon, score)
+  }
   eventsShown += 1
   if (event.mag != null) maxMag = Math.max(maxMag, event.mag)
   if (event.deaths != null) deathsShown += event.deaths
@@ -444,6 +478,7 @@ function onWeather(event: WeatherEvent): void {
   globe.spawnWeather(event)
   hud.showEvent(event)
   globe.focusSequence(null)
+  considerFollow(event.lat, event.lon, 6.2)
 }
 
 function syncLiveStorms(): void {
@@ -467,6 +502,7 @@ function frame(now: number): void {
     if (mode === 'live' && event.kind === 'hurricane') return
     onWeather(event)
   })
+  flushFollow()
   globe.update(dt / 1000)
   globe.render()
   hud.setClock(playback.events.length > 0 ? playback.playhead : Number.NaN)

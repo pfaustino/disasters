@@ -24,6 +24,7 @@ export type HudHandlers = {
   onShowFires: (show: boolean) => void
   onShowFireLabels: (show: boolean) => void
   onHideAftershocks: (hide: boolean) => void
+  onFollowEvents: (follow: boolean) => void
   onFocusQuake: (id: string) => void
   onChoosePlace: (hit: PlaceHit) => void
   onClearPlace: () => void
@@ -36,6 +37,7 @@ function formatMag(event: QuakeEvent): string {
 }
 
 const TIME_ZONE_KEY = 'world-disasters-timezone'
+const FOLLOW_KEY = 'world-disasters-follow'
 
 const TIME_ZONES = [
   { id: 'UTC', label: 'UTC' },
@@ -61,6 +63,22 @@ function readStoredTimeZone(): TimeZoneChoice {
     /* private mode */
   }
   return 'UTC'
+}
+
+function readStoredFollow(): boolean {
+  try {
+    return localStorage.getItem(FOLLOW_KEY) === '1'
+  } catch {
+    return false
+  }
+}
+
+function writeStoredFollow(follow: boolean): void {
+  try {
+    localStorage.setItem(FOLLOW_KEY, follow ? '1' : '0')
+  } catch {
+    /* private mode / quota */
+  }
 }
 
 function writeStoredTimeZone(id: TimeZoneChoice): void {
@@ -228,7 +246,11 @@ export class Hud {
               <button type="button" data-theme-choice="hud" class="active">Dark HUD</button>
               <button type="button" data-theme-choice="neobrutal">Neo-brutalism</button>
             </div>
-            <p class="note keys">Space pause/play. While paused, ← → previous/next event.</p>
+            <label class="check">
+              <input id="follow-events" type="checkbox"${readStoredFollow() ? ' checked' : ''} />
+              Follow events
+            </label>
+            <p class="note keys">Space pause/play. While paused, ← → previous/next event. Follow events turns the globe toward each new one.</p>
             <div class="row sound-row">
               <button type="button" id="mute-toggle" class="active" aria-pressed="false">Sound on</button>
               <label class="volume">
@@ -387,6 +409,13 @@ export class Hud {
     })
     this.playBtn.addEventListener('click', () => handlers.onPlayToggle())
     root.querySelector('#reset-view')?.addEventListener('click', () => handlers.onResetView())
+    const followInput = root.querySelector<HTMLInputElement>('#follow-events')
+    handlers.onFollowEvents(followInput?.checked ?? false)
+    followInput?.addEventListener('change', () => {
+      const follow = followInput.checked
+      writeStoredFollow(follow)
+      handlers.onFollowEvents(follow)
+    })
     window.addEventListener('keydown', (event) => this.onKeyDown(event, handlers))
     this.muteBtn.addEventListener('click', () => {
       handlers.onMute(!this.muted)
