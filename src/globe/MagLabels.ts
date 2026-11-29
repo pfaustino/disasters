@@ -26,6 +26,8 @@ export class MagLabelPool {
   readonly group = new THREE.Group()
   enabled = true
   hideDependents = false
+  /** While playback is paused, labels hold and stay visible. */
+  paused = false
   private readonly slots: Slot[]
   private readonly tmpPos = new THREE.Vector3()
   private cursor = 0
@@ -102,7 +104,7 @@ export class MagLabelPool {
   update(dtSec: number): void {
     for (let i = 0; i < this.slots.length; i += 1) {
       const slot = this.slots[i]
-      if (!slot.active) continue
+      if (!slot.active || this.paused) continue
       slot.age += dtSec
       const t = slot.age / slot.lifetime
       if (t >= 1) {

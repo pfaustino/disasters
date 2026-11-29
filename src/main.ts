@@ -503,7 +503,7 @@ function frame(now: number): void {
     onWeather(event)
   })
   flushFollow()
-  globe.update(dt / 1000)
+  globe.update(dt / 1000, !playback.playing)
   globe.render()
   hud.setClock(playback.events.length > 0 ? playback.playhead : Number.NaN)
   hud.setFraction(playback.fraction())

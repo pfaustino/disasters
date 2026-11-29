@@ -33,6 +33,8 @@ export class RipplePool {
   readonly group = new THREE.Group()
   enabled = true
   hideDependents = false
+  /** While playback is paused, markers hold their current pose and stay visible. */
+  paused = false
   private readonly blips: Slot[]
   private readonly rings: Slot[]
   private readonly tmpPos = new THREE.Vector3()
@@ -162,6 +164,13 @@ export class RipplePool {
       slot.startOpacity = dependent ? 0.55 : depthToOpacity(event.depthKm)
     }
     slot.material.opacity = slot.startOpacity
+    if (!this.paused) return
+    const held = 0.42
+    slot.age = lifetime * held
+    slot.material.opacity = slot.startOpacity * (1 - held)
+    if (!slot.expand) return
+    const eased = 1 - (1 - held) * (1 - held)
+    slot.mesh.scale.setScalar(0.004 + maxScale * eased)
   }
 
   private nextSlot(pool: Slot[], kind: RippleKind): Slot {
@@ -175,7 +184,7 @@ export class RipplePool {
   private advance(pool: Slot[], dtSec: number): void {
     for (let i = 0; i < pool.length; i += 1) {
       const slot = pool[i]
-      if (!slot.active) continue
+      if (!slot.active || this.paused) continue
       slot.age += dtSec
       const t = slot.age / slot.lifetime
       if (t >= 1) {

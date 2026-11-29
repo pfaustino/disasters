@@ -231,8 +231,10 @@ export class Globe {
     this.looking = false
   }
 
-  update(dtSec: number): void {
+  update(dtSec: number, quakesPaused = false): void {
     if (this.looking) this.advanceLook(dtSec)
+    this.ripples.paused = quakesPaused
+    this.labels.paused = quakesPaused
     this.ripples.update(dtSec)
     this.labels.update(dtSec)
     this.tornadoes.update(dtSec)
