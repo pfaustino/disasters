@@ -1,0 +1,14 @@
+---
+description: Commit finished work and push main so GitHub Pages updates
+alwaysApply: true
+---
+
+# GitHub Pages
+
+When a requested change in this repo is done, commit it and push `main`. That push deploys https://pfaustino.github.io/disasters/ through `.github/workflows/deploy.yml`.
+
+- Include only the files for that change. Do not commit secrets.
+- Use the repo's short imperative commit style.
+- Push `main` to `origin`. Do not force-push.
+- After the push, watch the Deploy workflow until it succeeds, then confirm the live site.
+- Skip the push only when the user explicitly says not to publish.
