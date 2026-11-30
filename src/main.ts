@@ -16,6 +16,7 @@ import { Globe } from './globe/Globe.ts'
 import { Playback } from './timeline/Playback.ts'
 import { WeatherPlayback } from './timeline/WeatherPlayback.ts'
 import { Hud, type Mode } from './ui/Hud.ts'
+import { readSharedView } from './ui/viewLink.ts'
 import { clearSequenceFields, clusterEarthquakes, isSequenceDependent } from './utils/earthquakeClustering.ts'
 
 const LIVE_DURATION_MS = 60_000
@@ -34,8 +35,10 @@ const playback = new Playback()
 const weatherPlay = new WeatherPlayback()
 const sounds = new QuakeSounds()
 
-let mode: Mode = 'history'
-let minMag = 2.5
+const sharedView = readSharedView()
+
+let mode: Mode = sharedView.mode
+let minMag = sharedView.minMag
 let liveEvents: QuakeEvent[] = []
 let historyEvents: QuakeEvent[] = []
 let liveWeather: WeatherEvent[] = []
@@ -44,13 +47,13 @@ let weatherNotice: string | null = null
 let eventsShown = 0
 let maxMag = Number.NEGATIVE_INFINITY
 let deathsShown = 0
-let showQuakes = true
-let hideAftershocks = false
+let showQuakes = sharedView.layers.earthquakes
+let hideAftershocks = sharedView.hideAftershocks
 let followEvents = false
 let followUntil = 0
-let showTornadoes = true
-let showHurricanes = true
-let showFires = true
+let showTornadoes = sharedView.layers.tornadoes
+let showHurricanes = sharedView.layers.hurricanes
+let showFires = sharedView.layers.fires
 let placeHit: PlaceHit | null = null
 let placeMatches: PlaceMatch[] = []
 let placeCursor = -1
@@ -142,11 +145,19 @@ const hud = new Hud(hudRoot, {
   onShowFireLabels: (show) => globe.setShowFireLabels(show),
   onChoosePlace: (hit) => applyPlaceFilter(hit),
   onClearPlace: () => clearPlaceFilter(),
-})
+}, sharedView)
 
 hud.setShowDeaths(false)
 hud.setMuted(false)
-globe.setShowMagLabels(true)
+globe.setShowEarthquakes(showQuakes)
+globe.setShowMagLabels(sharedView.labels.earthquakes)
+globe.setHideAftershocks(hideAftershocks)
+globe.setShowTornadoes(showTornadoes)
+globe.setShowTornadoLabels(sharedView.labels.tornadoes)
+globe.setShowHurricanes(showHurricanes)
+globe.setShowHurricaneLabels(sharedView.labels.hurricanes)
+globe.setShowFires(showFires)
+globe.setShowFireLabels(sharedView.labels.fires)
 
 function unlockAudioOnGesture(): void {
   window.removeEventListener('pointerdown', unlockAudioOnGesture)

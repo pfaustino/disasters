@@ -2,6 +2,7 @@ import { PlaceSearcher, type PlaceHit } from '../data/geocode.ts'
 import type { QuakeEvent, WeatherEvent } from '../data/types.ts'
 import { cycloneWord } from '../data/weatherParse.ts'
 import { TimelineDensity, type DensityMarks } from './TimelineDensity.ts'
+import { applyViewToLocation, type SharedView } from './viewLink.ts'
 
 export type Mode = 'live' | 'history'
 
@@ -163,6 +164,10 @@ function formatSpeed(speed: number): string {
   return `${rounded}×`
 }
 
+function checkedAttr(on: boolean): string {
+  return on ? ' checked' : ''
+}
+
 export class Hud {
   private readonly clockEl: HTMLElement
   private readonly statusEl: HTMLElement
@@ -179,15 +184,18 @@ export class Hud {
   private seeking = false
   private muted = false
   private playing = true
+  private readonly root: HTMLElement
   private showQuakes = true
   private showTornadoes = true
   private showHurricanes = true
   private showFires = true
+  private shareTimer = 0
   private readonly placeInput: HTMLInputElement
   private readonly placeResults: HTMLElement
   private readonly placeCountEl: HTMLElement
   private readonly placePrevBtn: HTMLButtonElement
   private readonly placeNextBtn: HTMLButtonElement
+  private readonly shareStatusEl: HTMLElement
   private readonly placeSearcher: PlaceSearcher
   private placeHits: PlaceHit[] = []
   private placeFilterActive = false
@@ -199,7 +207,12 @@ export class Hud {
   private shownEvent: QuakeEvent | WeatherEvent | null = null
   private readonly quakeById = new Map<string, QuakeEvent>()
 
-  constructor(root: HTMLElement, handlers: HudHandlers) {
+  constructor(root: HTMLElement, handlers: HudHandlers, initialView: SharedView) {
+    this.root = root
+    this.showQuakes = initialView.layers.earthquakes
+    this.showTornadoes = initialView.layers.tornadoes
+    this.showHurricanes = initialView.layers.hurricanes
+    this.showFires = initialView.layers.fires
     const zoneOptions = TIME_ZONES.map(
       (zone) => `<option value="${zone.id}">${zone.label}</option>`,
     ).join('')
@@ -227,12 +240,12 @@ export class Hud {
           <div class="panel-body">
             <p class="lede">Worldwide earthquakes, storms, and fires. Expanding blips scale with magnitude. Deaths appear only when a catalog recorded them.</p>
             <div class="row" role="group" aria-label="Catalog">
-              <button type="button" data-mode="live">Live week</button>
-              <button type="button" data-mode="history" class="active">History 1900+</button>
+              <button type="button" data-mode="live"${initialView.mode === 'live' ? ' class="active"' : ''}>Live week</button>
+              <button type="button" data-mode="history"${initialView.mode === 'history' ? ' class="active"' : ''}>History 1900+</button>
             </div>
             <label class="slider-row">
-              <span id="mag-readout">M ≥ 2.5</span>
-              <input id="min-mag" type="range" min="25" max="90" step="1" value="25" aria-label="Minimum magnitude" />
+              <span id="mag-readout">${formatMagThreshold(initialView.minMag)}</span>
+              <input id="min-mag" type="range" min="25" max="90" step="1" value="${Math.round(initialView.minMag * 10)}" aria-label="Minimum magnitude" />
             </label>
             <label class="slider-row">
               <span id="speed-readout">1×</span>
@@ -262,41 +275,45 @@ export class Hud {
               <span class="layer-head">Disasters</span>
               <span class="layer-head">Labels</span>
               <label class="check">
-                <input id="show-quakes" type="checkbox" checked />
+                <input id="show-quakes" type="checkbox"${checkedAttr(initialView.layers.earthquakes)} />
                 Earthquakes
               </label>
               <label class="check">
-                <input id="show-quake-labels" type="checkbox" checked />
+                <input id="show-quake-labels" type="checkbox"${checkedAttr(initialView.labels.earthquakes)} />
                 <span class="vh">Earthquakes labels</span>
               </label>
               <label class="check span-row">
-                <input id="hide-aftershocks" type="checkbox" />
+                <input id="hide-aftershocks" type="checkbox"${checkedAttr(initialView.hideAftershocks)} />
                 Hide aftershocks
               </label>
               <label class="check">
-                <input id="show-tornadoes" type="checkbox" checked />
+                <input id="show-tornadoes" type="checkbox"${checkedAttr(initialView.layers.tornadoes)} />
                 Tornadoes
               </label>
               <label class="check">
-                <input id="show-tornado-labels" type="checkbox" checked />
+                <input id="show-tornado-labels" type="checkbox"${checkedAttr(initialView.labels.tornadoes)} />
                 <span class="vh">Tornado labels</span>
               </label>
               <label class="check">
-                <input id="show-hurricanes" type="checkbox" checked />
+                <input id="show-hurricanes" type="checkbox"${checkedAttr(initialView.layers.hurricanes)} />
                 Hurricanes/Typhoons
               </label>
               <label class="check">
-                <input id="show-hurricane-labels" type="checkbox" checked />
+                <input id="show-hurricane-labels" type="checkbox"${checkedAttr(initialView.labels.hurricanes)} />
                 <span class="vh">Hurricane labels</span>
               </label>
               <label class="check">
-                <input id="show-fires" type="checkbox" checked />
+                <input id="show-fires" type="checkbox"${checkedAttr(initialView.layers.fires)} />
                 Fires
               </label>
               <label class="check">
-                <input id="show-fire-labels" type="checkbox" checked />
+                <input id="show-fire-labels" type="checkbox"${checkedAttr(initialView.labels.fires)} />
                 <span class="vh">Fire labels</span>
               </label>
+            </div>
+            <div class="row share-row">
+              <button type="button" id="share-view" title="Copy a link to these filters">Share</button>
+              <p id="share-status" class="share-status" role="status" aria-live="polite"></p>
             </div>
             <p class="note">Magnitude uses the reported scale (Mw, ML, mb, …). ML is the original Richter scale; large events are usually Mw. History weather: U.S. EF2+ tornadoes (1950+); Cat 1+ Atlantic &amp; East/Central Pacific (HURDAT2) plus western Pacific typhoons and other-basin cyclones (IBTrACS); U.S. 10,000+ acre wildfires (NIFC) plus named/large EONET fires.</p>
           </div>
@@ -360,6 +377,7 @@ export class Hud {
     this.placeCountEl = root.querySelector('#place-count') as HTMLElement
     this.placePrevBtn = root.querySelector('#place-prev') as HTMLButtonElement
     this.placeNextBtn = root.querySelector('#place-next') as HTMLButtonElement
+    this.shareStatusEl = root.querySelector('#share-status') as HTMLElement
     this.placeSearcher = new PlaceSearcher((hits, status) => this.renderPlaceResults(hits, status))
     const densityCanvas = root.querySelector('#timeline-density') as HTMLCanvasElement
     this.density = new TimelineDensity(densityCanvas)
@@ -372,6 +390,7 @@ export class Hud {
       button.addEventListener('click', () => {
         this.setToggleGroup('[data-mode]', button)
         handlers.onMode(button.dataset.mode as Mode)
+        this.rememberView()
       })
     })
     const magInput = root.querySelector<HTMLInputElement>('#min-mag')
@@ -384,6 +403,7 @@ export class Hud {
       const mag = magFromSlider(Number(magInput.value))
       magReadout.textContent = formatMagThreshold(mag)
       handlers.onMinMag(mag)
+      this.rememberView()
     }
     const publishSpeed = () => {
       if (!speedInput || !speedReadout) return
@@ -429,14 +449,17 @@ export class Hud {
       this.showQuakes = target.checked
       this.syncDensityVisible()
       handlers.onShowEarthquakes(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-quake-labels')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onShowMagLabels(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#hide-aftershocks')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onHideAftershocks(target.checked)
+      this.rememberView()
     })
     this.cardEl.addEventListener('click', (event) => {
       const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-quake-id]')
@@ -449,30 +472,36 @@ export class Hud {
       this.showTornadoes = target.checked
       this.syncDensityVisible()
       handlers.onShowTornadoes(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-tornado-labels')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onShowTornadoLabels(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-hurricanes')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       this.showHurricanes = target.checked
       this.syncDensityVisible()
       handlers.onShowHurricanes(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-hurricane-labels')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onShowHurricaneLabels(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-fires')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       this.showFires = target.checked
       this.syncDensityVisible()
       handlers.onShowFires(target.checked)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-fire-labels')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onShowFireLabels(target.checked)
+      this.rememberView()
     })
 
     this.placePrevBtn.addEventListener('click', () => handlers.onStep(-1))
@@ -509,6 +538,10 @@ export class Hud {
       this.hidePlaceResults()
     })
 
+    root.querySelector('#share-view')?.addEventListener('click', () => {
+      void this.shareView()
+    })
+
     const zoneSelect = root.querySelector<HTMLSelectElement>('#timezone')
     if (zoneSelect) {
       zoneSelect.value = this.timeZoneId
@@ -531,6 +564,66 @@ export class Hud {
     this.scrubber.addEventListener('input', () => {
       handlers.onSeek(Number(this.scrubber.value) / 1000)
     })
+    this.rememberView()
+  }
+
+  private currentView(): SharedView {
+    const active = this.root.querySelector<HTMLButtonElement>('[data-mode].active')
+    const magInput = this.root.querySelector<HTMLInputElement>('#min-mag')
+    return {
+      mode: active?.dataset.mode === 'live' ? 'live' : 'history',
+      minMag: magFromSlider(Number(magInput?.value ?? MAG_SLIDER_MIN)),
+      layers: {
+        earthquakes: this.inputChecked('#show-quakes'),
+        tornadoes: this.inputChecked('#show-tornadoes'),
+        hurricanes: this.inputChecked('#show-hurricanes'),
+        fires: this.inputChecked('#show-fires'),
+      },
+      labels: {
+        earthquakes: this.inputChecked('#show-quake-labels'),
+        tornadoes: this.inputChecked('#show-tornado-labels'),
+        hurricanes: this.inputChecked('#show-hurricane-labels'),
+        fires: this.inputChecked('#show-fire-labels'),
+      },
+      hideAftershocks: this.inputChecked('#hide-aftershocks'),
+    }
+  }
+
+  private inputChecked(selector: string): boolean {
+    return this.root.querySelector<HTMLInputElement>(selector)?.checked ?? false
+  }
+
+  private rememberView(): void {
+    applyViewToLocation(this.currentView())
+  }
+
+  private async shareView(): Promise<void> {
+    const url = applyViewToLocation(this.currentView())
+    try {
+      await navigator.clipboard.writeText(url)
+      this.flashShare('Link copied')
+      return
+    } catch {
+      /* clipboard unavailable; try the system share sheet */
+    }
+    if (typeof navigator.share !== 'function') {
+      this.flashShare('Copy the link from the address bar')
+      return
+    }
+    try {
+      await navigator.share({ title: 'World Disasters', url })
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'AbortError') return
+      this.flashShare('Copy the link from the address bar')
+    }
+  }
+
+  private flashShare(message: string): void {
+    window.clearTimeout(this.shareTimer)
+    this.shareStatusEl.textContent = message
+    this.shareTimer = window.setTimeout(() => {
+      this.shareStatusEl.textContent = ''
+    }, 2200)
   }
 
   private onKeyDown(event: KeyboardEvent, handlers: HudHandlers): void {

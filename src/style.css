@@ -303,6 +303,17 @@ body {
   margin-bottom: 8px;
 }
 
+.share-row {
+  align-items: center;
+}
+
+.share-status {
+  margin: 0;
+  color: #8b9aab;
+  font-size: 12px;
+  min-width: 0;
+}
+
 button {
   appearance: none;
   border: 1px solid #3a4a5c;
@@ -566,6 +577,7 @@ html[data-theme="neobrutal"] .muted,
 html[data-theme="neobrutal"] .place-hint,
 html[data-theme="neobrutal"] .place-count,
 html[data-theme="neobrutal"] .place-status,
+html[data-theme="neobrutal"] .share-status,
 html[data-theme="neobrutal"] .volume,
 html[data-theme="neobrutal"] .slider-row,
 html[data-theme="neobrutal"] .tz,
