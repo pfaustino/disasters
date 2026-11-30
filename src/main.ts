@@ -39,6 +39,7 @@ const sharedView = readSharedView()
 
 let mode: Mode = sharedView.mode
 let minMag = sharedView.minMag
+let showingWeek = false
 let liveEvents: QuakeEvent[] = []
 let historyEvents: QuakeEvent[] = []
 let liveWeather: WeatherEvent[] = []
@@ -83,6 +84,7 @@ const hud = new Hud(hudRoot, {
     playback.speed = speed
   },
   onPlayToggle: () => {
+    if (mode === 'week') return
     playback.playing = !playback.playing
     hud.setPlaying(playback.playing)
   },
@@ -118,6 +120,7 @@ const hud = new Hud(hudRoot, {
   onHideAftershocks: (hide) => {
     hideAftershocks = hide
     globe.setHideAftershocks(hide)
+    if (mode === 'week') countVisibleQuakes(playback.events)
   },
   onFollowEvents: (follow) => {
     followEvents = follow
@@ -174,7 +177,39 @@ function resetStats(): void {
   hud.setStats(0, Number.NaN, 0)
 }
 
+function countVisibleQuakes(events: QuakeEvent[]): void {
+  let count = 0
+  let max = Number.NEGATIVE_INFINITY
+  let deaths = 0
+  for (let i = 0; i < events.length; i += 1) {
+    const event = events[i]
+    if (hideAftershocks && isSequenceDependent(event)) continue
+    count += 1
+    if (event.mag != null) max = Math.max(max, event.mag)
+    if (event.deaths != null) deaths += event.deaths
+  }
+  eventsShown = count
+  maxMag = max
+  deathsShown = deaths
+  hud.setStats(count, max, deaths)
+}
+
+function showEntireWeek(events: QuakeEvent[]): void {
+  playback.playing = false
+  hud.setPlaying(false)
+  hud.setTransportEnabled(false)
+  if (playback.events.length > 0) playback.seekFraction(1)
+  weatherPlay.seekTo(playback.playhead)
+  globe.setWeekQuakes(events)
+  countVisibleQuakes(events)
+  if (events.length > 0) hud.showEvent(events[events.length - 1])
+  hud.setClock(playback.events.length > 0 ? playback.playhead : Number.NaN)
+  hud.setFraction(playback.fraction())
+  syncLiveStorms()
+}
+
 function catalogLabel(): string {
+  if (mode === 'week') return 'USGS past 7 days, entire week'
   return mode === 'live' ? 'USGS past 7 days' : 'NOAA significant 1900–present'
 }
 
@@ -197,7 +232,8 @@ function setCatalogStatus(quakeCount: number): void {
 }
 
 function applyCatalog(): void {
-  const source = mode === 'live' ? liveEvents : historyEvents
+  const week = mode === 'week'
+  const source = mode === 'history' ? historyEvents : liveEvents
   for (let i = 0; i < source.length; i += 1) clearSequenceFields(source[i])
   const filtered = source.filter((event) => (event.mag ?? 0) >= minMag)
   clusterEarthquakes(filtered)
@@ -206,7 +242,7 @@ function applyCatalog(): void {
   globe.setQuakes(filtered)
   playback.setEvents(
     filtered,
-    mode === 'live' ? LIVE_DURATION_MS : HISTORY_DURATION_MS,
+    mode === 'history' ? HISTORY_DURATION_MS : LIVE_DURATION_MS,
     mode === 'history',
   )
   if (mode === 'history' && playback.events.length > 0) {
@@ -214,14 +250,14 @@ function applyCatalog(): void {
     const t = (HISTORY_PLAYHEAD_START_MS - playback.sourceStart) / span
     playback.seekFraction(Math.min(1, Math.max(0, t)))
   }
-  const weatherSource = mode === 'live' ? liveWeather : historyWeather
+  const weatherSource = mode === 'history' ? historyWeather : liveWeather
   if (playback.events.length === 0) {
     weatherPlay.setEvents([])
-  } else if (mode === 'live') {
-    weatherPlay.setEvents(clampWeatherTimes(weatherSource, playback.sourceStart, playback.sourceEnd))
-  } else {
+  } else if (mode === 'history') {
     weatherPlay.setEvents(weatherInWindow(weatherSource, playback.sourceStart, playback.sourceEnd))
     weatherPlay.seekTo(playback.playhead)
+  } else {
+    weatherPlay.setEvents(clampWeatherTimes(weatherSource, playback.sourceStart, playback.sourceEnd))
   }
   globe.clearMarks()
   resetStats()
@@ -241,6 +277,16 @@ function applyCatalog(): void {
   rebuildStepItems(filtered, weatherPlay.events)
   rematchPlaceFilter()
   setCatalogStatus(filtered.length)
+  if (week) {
+    showEntireWeek(filtered)
+  } else {
+    hud.setTransportEnabled(true)
+    if (showingWeek) {
+      playback.playing = true
+      hud.setPlaying(true)
+    }
+  }
+  showingWeek = week
 }
 
 function rebuildStepItems(quakes: QuakeEvent[], weather: WeatherEvent[]): void {
@@ -496,7 +542,7 @@ function onWeather(event: WeatherEvent): void {
 }
 
 function syncLiveStorms(): void {
-  if (mode !== 'live') return
+  if (mode === 'history') return
   globe.syncLiveHurricanes(
     weatherActiveAt(weatherPlay.events, playback.playhead).filter((event) => event.kind === 'hurricane'),
   )
@@ -506,16 +552,19 @@ let last = performance.now()
 function frame(now: number): void {
   const dt = Math.min(100, now - last)
   last = now
-  const looped = playback.tick(dt, onEvent)
-  if (looped) {
-    resetStats()
-    weatherPlay.seekTo(playback.playhead)
+  let looped = false
+  if (mode !== 'week') {
+    looped = playback.tick(dt, onEvent)
+    if (looped) {
+      resetStats()
+      weatherPlay.seekTo(playback.playhead)
+    }
+    weatherPlay.emitUpTo(playback.playhead, (event) => {
+      if (mode !== 'history' && event.kind === 'hurricane') return
+      onWeather(event)
+    })
   }
   syncLiveStorms()
-  weatherPlay.emitUpTo(playback.playhead, (event) => {
-    if (mode === 'live' && event.kind === 'hurricane') return
-    onWeather(event)
-  })
   flushFollow()
   globe.update(dt / 1000, !playback.playing)
   globe.render()
@@ -529,7 +578,7 @@ hud.setStatus('Loading NOAA history…')
 loadUsgsEvents()
   .then((events) => {
     liveEvents = events
-    if (mode === 'live') applyCatalog()
+    if (mode === 'live' || mode === 'week') applyCatalog()
   })
   .catch((error: unknown) => {
     const message = error instanceof Error ? error.message : 'USGS load failed'
@@ -552,14 +601,14 @@ loadNoaaEvents()
 loadLiveWeather()
   .then((result) => {
     liveWeather = result.events
-    if (mode === 'live') {
+    if (mode === 'live' || mode === 'week') {
       weatherNotice = result.notice
       applyCatalog()
     }
   })
   .catch((error: unknown) => {
     weatherNotice = error instanceof Error ? error.message : 'Weather live load failed'
-    if (mode === 'live') setCatalogStatus(playback.events.length)
+    if (mode === 'live' || mode === 'week') setCatalogStatus(playback.events.length)
   })
 
 loadHistoryWeather()

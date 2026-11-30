@@ -332,6 +332,14 @@ button:hover {
   color: #f4ece3;
 }
 
+button:disabled,
+button:disabled:hover {
+  opacity: 0.4;
+  cursor: default;
+  border-color: #3a4a5c;
+  color: #e8eef4;
+}
+
 .card {
   min-width: 240px;
 }

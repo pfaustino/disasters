@@ -1,6 +1,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
 import type { QuakeEvent, WeatherEvent } from '../data/types.ts'
+import { isSequenceDependent } from '../utils/earthquakeClustering.ts'
 import {
   CAMERA_DISTANCE,
   GLOBE_RADIUS,
@@ -16,6 +17,9 @@ import { RipplePool } from './RipplePool.ts'
 import { SequenceArcs } from './SequenceArcs.ts'
 import { StormLabelPool } from './StormLabels.ts'
 import { TornadoPool } from './TornadoPool.ts'
+import { WeekMarks } from './WeekMarks.ts'
+
+const WEEK_LABEL_CAP = 48
 
 export class Globe {
   readonly renderer: THREE.WebGLRenderer
@@ -28,12 +32,14 @@ export class Globe {
   readonly fires: FirePool
   readonly stormLabels: StormLabelPool
   readonly arcs: SequenceArcs
+  readonly weekMarks: WeekMarks
   private readonly scene = new THREE.Scene()
   private readonly pacificPos = new THREE.Vector3()
   private readonly container: HTMLElement
   private readonly quakeById = new Map<string, QuakeEvent>()
   private readonly raycaster = new THREE.Raycaster()
   private readonly pointer = new THREE.Vector2()
+  private weekEvents: QuakeEvent[] | null = null
   private selectedId: string | null = null
   private arcMainId: string | null = null
   private hoverMainId: string | null = null
@@ -91,6 +97,8 @@ export class Globe {
 
     this.ripples = new RipplePool()
     this.scene.add(this.ripples.group)
+    this.weekMarks = new WeekMarks()
+    this.scene.add(this.weekMarks.group)
     this.labels = new MagLabelPool()
     this.scene.add(this.labels.group)
     this.stormLabels = new StormLabelPool()
@@ -118,9 +126,21 @@ export class Globe {
   setHideAftershocks(hide: boolean): void {
     this.ripples.hideDependents = hide
     this.labels.hideDependents = hide
-    if (!hide) return
-    this.ripples.clearDependents()
-    this.labels.clearDependents()
+    if (hide) {
+      this.ripples.clearDependents()
+      this.labels.clearDependents()
+    }
+    this.weekMarks.set(this.weekEvents, hide)
+    this.refreshWeekLabels()
+  }
+
+  /** Plot the whole week at once. Pass null when leaving that view. */
+  setWeekQuakes(events: QuakeEvent[] | null): void {
+    this.weekEvents = events
+    this.weekMarks.set(events, this.ripples.hideDependents)
+    this.weekMarks.setVisible(this.ripples.enabled)
+    this.labels.paused = events != null
+    this.refreshWeekLabels()
   }
 
   focusSequence(event: QuakeEvent | null): void {
@@ -147,15 +167,19 @@ export class Globe {
 
   setShowEarthquakes(show: boolean): void {
     this.ripples.enabled = show
+    this.weekMarks.setVisible(show)
     if (!show) {
       this.ripples.clear()
       this.labels.clear()
+      return
     }
+    this.refreshWeekLabels()
   }
 
   setShowMagLabels(show: boolean): void {
     this.labels.enabled = show
     if (!show) this.labels.clear()
+    else this.refreshWeekLabels()
   }
 
   setShowTornadoes(show: boolean): void {
@@ -186,6 +210,8 @@ export class Globe {
   }
 
   clearMarks(): void {
+    this.weekEvents = null
+    this.weekMarks.clear()
     this.ripples.clear()
     this.labels.clear()
     this.tornadoes.clear()
@@ -229,6 +255,23 @@ export class Globe {
 
   cancelLook(): void {
     this.looking = false
+  }
+
+  private refreshWeekLabels(): void {
+    if (this.weekEvents == null) return
+    this.labels.clear()
+    if (!this.labels.enabled) return
+    const hide = this.ripples.hideDependents
+    const ranked: QuakeEvent[] = []
+    for (let i = 0; i < this.weekEvents.length; i += 1) {
+      const event = this.weekEvents[i]
+      if (event.mag == null) continue
+      if (hide && isSequenceDependent(event)) continue
+      ranked.push(event)
+    }
+    ranked.sort((a, b) => (b.mag ?? 0) - (a.mag ?? 0))
+    const limit = Math.min(WEEK_LABEL_CAP, ranked.length)
+    for (let i = limit - 1; i >= 0; i -= 1) this.labels.spawn(ranked[i])
   }
 
   update(dtSec: number, quakesPaused = false): void {

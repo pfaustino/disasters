@@ -1,5 +1,5 @@
 export type SharedView = {
-  mode: 'live' | 'history'
+  mode: 'live' | 'week' | 'history'
   minMag: number
   layers: LayerFlags
   labels: LayerFlags
@@ -59,8 +59,9 @@ function encodeFlags(flags: LayerFlags): string | null {
 
 export function readSharedView(search: string = location.search): SharedView {
   const params = new URLSearchParams(search)
+  const modeParam = params.get('mode')
   return {
-    mode: params.get('mode') === 'live' ? 'live' : 'history',
+    mode: modeParam === 'live' || modeParam === 'week' ? modeParam : 'history',
     minMag: parseMag(params.get('mag')),
     layers: parseFlags(params.get('layers')),
     labels: parseFlags(params.get('labels')),
@@ -72,7 +73,7 @@ export function readSharedView(search: string = location.search): SharedView {
 export function shareUrl(view: SharedView): string {
   const url = new URL(location.href)
   for (let i = 0; i < VIEW_KEYS.length; i += 1) url.searchParams.delete(VIEW_KEYS[i])
-  if (view.mode === 'live') url.searchParams.set('mode', 'live')
+  if (view.mode !== 'history') url.searchParams.set('mode', view.mode)
   if (Math.abs(view.minMag - MAG_MIN) > 0.001) url.searchParams.set('mag', view.minMag.toFixed(1))
   const layers = encodeFlags(view.layers)
   if (layers != null) url.searchParams.set('layers', layers)

@@ -4,7 +4,7 @@ import { cycloneWord } from '../data/weatherParse.ts'
 import { TimelineDensity, type DensityMarks } from './TimelineDensity.ts'
 import { applyViewToLocation, type SharedView } from './viewLink.ts'
 
-export type Mode = 'live' | 'history'
+export type Mode = 'live' | 'week' | 'history'
 
 export type HudHandlers = {
   onMode: (mode: Mode) => void
@@ -241,6 +241,7 @@ export class Hud {
             <p class="lede">Worldwide earthquakes, storms, and fires. Expanding blips scale with magnitude. Deaths appear only when a catalog recorded them.</p>
             <div class="row" role="group" aria-label="Catalog">
               <button type="button" data-mode="live"${initialView.mode === 'live' ? ' class="active"' : ''}>Live week</button>
+              <button type="button" data-mode="week"${initialView.mode === 'week' ? ' class="active"' : ''}>Entire week</button>
               <button type="button" data-mode="history"${initialView.mode === 'history' ? ' class="active"' : ''}>History 1900+</button>
             </div>
             <label class="slider-row">
@@ -569,9 +570,10 @@ export class Hud {
 
   private currentView(): SharedView {
     const active = this.root.querySelector<HTMLButtonElement>('[data-mode].active')
+    const modeName = active?.dataset.mode
     const magInput = this.root.querySelector<HTMLInputElement>('#min-mag')
     return {
-      mode: active?.dataset.mode === 'live' ? 'live' : 'history',
+      mode: modeName === 'live' || modeName === 'week' ? modeName : 'history',
       minMag: magFromSlider(Number(magInput?.value ?? MAG_SLIDER_MIN)),
       layers: {
         earthquakes: this.inputChecked('#show-quakes'),
@@ -676,6 +678,12 @@ export class Hud {
   setPlaying(playing: boolean): void {
     this.playing = playing
     this.playBtn.textContent = playing ? 'Pause' : 'Play'
+  }
+
+  /** Entire week is a still picture, so playback and the scrubber stay put. */
+  setTransportEnabled(enabled: boolean): void {
+    this.playBtn.disabled = !enabled
+    this.scrubber.disabled = !enabled
   }
 
   setMuted(muted: boolean): void {
