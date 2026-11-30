@@ -27,6 +27,22 @@ export type SurfaceView = 'globe' | 'map'
 /** Equirectangular plane, 2:1, wide enough to read next to the globe. */
 export const MAP_WIDTH = 4
 export const MAP_HEIGHT = 2
+/**
+ * Central meridian of the flat map. 155°E puts the Pacific in the middle, so
+ * the Ring of Fire is one loop, and leaves the cut in the mid-Atlantic.
+ */
+export const MAP_CENTER_LON = 155
+
+/** Horizontal shift that makes the earth texture match {@link MAP_CENTER_LON}. */
+export function mapTextureOffsetX(): number {
+  const turns = (MAP_CENTER_LON + 180) / 360 - 0.5
+  return turns - Math.floor(turns)
+}
+
+function mapLongitude(lon: number): number {
+  const shifted = lon - MAP_CENTER_LON
+  return ((shifted + 180) % 360 + 360) % 360 - 180
+}
 
 let surfaceView: SurfaceView = 'globe'
 
@@ -50,7 +66,7 @@ export function latLonToVector3(
 ): THREE.Vector3 {
   if (surfaceView === 'map') {
     const lift = Math.max(0.012, (radius - GLOBE_RADIUS) * 3)
-    return target.set((lon / 180) * (MAP_WIDTH / 2), (lat / 90) * (MAP_HEIGHT / 2), lift)
+    return target.set((mapLongitude(lon) / 180) * (MAP_WIDTH / 2), (lat / 90) * (MAP_HEIGHT / 2), lift)
   }
   const phi = (90 - lat) * DEG
   const theta = (lon + 180) * DEG

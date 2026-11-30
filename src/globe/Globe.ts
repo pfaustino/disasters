@@ -7,6 +7,7 @@ import {
   GLOBE_RADIUS,
   MAP_HEIGHT,
   MAP_WIDTH,
+  mapTextureOffsetX,
   PACIFIC_LAT,
   PACIFIC_LON,
   PLACE_CAMERA_DISTANCE,
@@ -480,9 +481,13 @@ export class Globe {
     loader.load(url, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace
       texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
+      const mapTexture = texture.clone()
+      mapTexture.wrapS = THREE.RepeatWrapping
+      mapTexture.offset.x = mapTextureOffsetX()
+      mapTexture.needsUpdate = true
       for (let i = 0; i < materials.length; i += 1) {
         const material = materials[i]
-        material.map = texture
+        material.map = material === this.mapPlane.material ? mapTexture : texture
         material.color.setHex(0xffffff)
         material.needsUpdate = true
       }
