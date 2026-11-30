@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { WeatherEvent } from '../data/types.ts'
-import { GLOBE_RADIUS, latLonToVector3 } from './geo.ts'
+import { GLOBE_RADIUS, faceOutward, latLonToVector3 } from './geo.ts'
 import { StormLabelPool, weatherGlobeLabel } from './StormLabels.ts'
 import { sampleTrack } from './TornadoPool.ts'
 
@@ -18,6 +18,8 @@ type Slot = {
   labelId: number
   eventId: string
   persistent: boolean
+  lat: number
+  lon: number
 }
 
 const POOL = 24
@@ -80,6 +82,8 @@ export class HurricanePool {
         labelId: -1,
         eventId: '',
         persistent: false,
+        lat: 0,
+        lon: 0,
       })
     }
   }
@@ -183,10 +187,20 @@ export class HurricanePool {
     this.labels.clearKind('hurricane')
   }
 
+  reproject(): void {
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i]
+      if (!slot.active) continue
+      this.place(slot, slot.lat, slot.lon)
+    }
+  }
+
   private place(slot: Slot, lat: number, lon: number): void {
+    slot.lat = lat
+    slot.lon = lon
     latLonToVector3(lat, lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
     slot.group.position.copy(this.tmpPos)
-    slot.group.lookAt(0, 0, 0)
+    faceOutward(slot.group, this.tmpPos)
     this.labels.move(slot.labelId, lat + LABEL_NORTH_OFFSET_DEG, lon)
   }
 

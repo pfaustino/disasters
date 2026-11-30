@@ -22,12 +22,36 @@ export function lerpLongitude(a: number, b: number, t: number): number {
   return lon
 }
 
+export type SurfaceView = 'globe' | 'map'
+
+/** Equirectangular plane, 2:1, wide enough to read next to the globe. */
+export const MAP_WIDTH = 4
+export const MAP_HEIGHT = 2
+
+let surfaceView: SurfaceView = 'globe'
+
+export function surfaceViewMode(): SurfaceView {
+  return surfaceView
+}
+
+export function setSurfaceView(next: SurfaceView): void {
+  surfaceView = next
+}
+
+const WORLD_Y = new THREE.Vector3(0, 1, 0)
+const WORLD_Z = new THREE.Vector3(0, 0, 1)
+const tmpUp = new THREE.Vector3()
+
 export function latLonToVector3(
   lat: number,
   lon: number,
   radius: number,
   target = new THREE.Vector3(),
 ): THREE.Vector3 {
+  if (surfaceView === 'map') {
+    const lift = Math.max(0.012, (radius - GLOBE_RADIUS) * 3)
+    return target.set((lon / 180) * (MAP_WIDTH / 2), (lat / 90) * (MAP_HEIGHT / 2), lift)
+  }
   const phi = (90 - lat) * DEG
   const theta = (lon + 180) * DEG
   const sinPhi = Math.sin(phi)
@@ -36,6 +60,25 @@ export function latLonToVector3(
     radius * Math.cos(phi),
     radius * sinPhi * Math.sin(theta),
   )
+}
+
+/** Discs face away from the globe, or toward the camera on the map. */
+export function faceOutward(object: THREE.Object3D, at: THREE.Vector3): void {
+  if (surfaceView === 'map') {
+    object.lookAt(at.x, at.y, at.z + 1)
+    return
+  }
+  object.lookAt(0, 0, 0)
+}
+
+/** Stand a marker on the local surface normal. */
+export function alignUp(object: THREE.Object3D, at: THREE.Vector3): void {
+  if (surfaceView === 'map') {
+    object.quaternion.setFromUnitVectors(WORLD_Y, WORLD_Z)
+    return
+  }
+  tmpUp.copy(at).normalize()
+  object.quaternion.setFromUnitVectors(WORLD_Y, tmpUp)
 }
 
 export function magToRadius(mag: number): number {

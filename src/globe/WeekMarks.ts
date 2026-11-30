@@ -1,7 +1,7 @@
 import * as THREE from 'three'
 import type { QuakeEvent } from '../data/types.ts'
 import { isSequenceDependent } from '../utils/earthquakeClustering.ts'
-import { GLOBE_RADIUS, depthToColor, latLonToVector3, magToRadius, sequenceJitter } from './geo.ts'
+import { GLOBE_RADIUS, depthToColor, faceOutward, latLonToVector3, magToRadius, sequenceJitter } from './geo.ts'
 
 const SURFACE_LIFT = 1.008
 const MAX_MARKS = 8_000
@@ -49,7 +49,7 @@ export class WeekMarks {
         this.pos,
       )
       this.dummy.position.copy(this.pos)
-      this.dummy.lookAt(0, 0, 0)
+      faceOutward(this.dummy, this.pos)
       const radius = magToRadius(event.mag ?? 4) * (dependent ? 0.65 : 1)
       this.dummy.scale.setScalar(radius)
       this.dummy.updateMatrix()

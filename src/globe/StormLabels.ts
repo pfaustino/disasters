@@ -15,6 +15,8 @@ type Slot = {
   lifetime: number
   kind: Kind | null
   persistent: boolean
+  lat: number
+  lon: number
 }
 
 const POOL = 48
@@ -62,6 +64,8 @@ export class StormLabelPool {
         lifetime: MIN_LIFE_SEC,
         kind: null,
         persistent: false,
+        lat: 0,
+        lon: 0,
       })
     }
   }
@@ -156,7 +160,17 @@ export class StormLabelPool {
     for (const slot of this.slots) this.deactivate(slot)
   }
 
+  reproject(): void {
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i]
+      if (!slot.active) continue
+      this.place(slot, slot.lat, slot.lon)
+    }
+  }
+
   private place(slot: Slot, lat: number, lon: number): void {
+    slot.lat = lat
+    slot.lon = lon
     latLonToVector3(lat, lon, GLOBE_RADIUS * LABEL_LIFT, this.tmpPos)
     slot.sprite.position.copy(this.tmpPos)
   }

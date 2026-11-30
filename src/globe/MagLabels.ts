@@ -14,6 +14,8 @@ type Slot = {
   baseOpacity: number
   age: number
   lifetime: number
+  lat: number
+  lon: number
 }
 
 const POOL = 64
@@ -64,6 +66,8 @@ export class MagLabelPool {
         baseOpacity: 1,
         age: 0,
         lifetime: MIN_LIFE_SEC,
+        lat: 0,
+        lon: 0,
       })
     }
   }
@@ -75,12 +79,11 @@ export class MagLabelPool {
     const slot = this.slots[this.cursor % POOL]
     this.cursor = (this.cursor + 1) % POOL
     const jitter = dependent ? sequenceJitter(event.id) : null
-    latLonToVector3(
-      event.lat + (jitter?.lat ?? 0),
-      event.lon + (jitter?.lon ?? 0),
-      GLOBE_RADIUS * LABEL_LIFT,
-      this.tmpPos,
-    )
+    const lat = event.lat + (jitter?.lat ?? 0)
+    const lon = event.lon + (jitter?.lon ?? 0)
+    latLonToVector3(lat, lon, GLOBE_RADIUS * LABEL_LIFT, this.tmpPos)
+    slot.lat = lat
+    slot.lon = lon
     slot.sprite.position.copy(this.tmpPos)
     const scale = dependent ? 0.65 : 1
     slot.sprite.scale.set(0.28 * scale, 0.14 * scale, 1)
@@ -118,6 +121,15 @@ export class MagLabelPool {
 
   clear(): void {
     for (const slot of this.slots) this.deactivate(slot)
+  }
+
+  reproject(): void {
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i]
+      if (!slot.active) continue
+      latLonToVector3(slot.lat, slot.lon, GLOBE_RADIUS * LABEL_LIFT, this.tmpPos)
+      slot.sprite.position.copy(this.tmpPos)
+    }
   }
 
   private deactivate(slot: Slot): void {

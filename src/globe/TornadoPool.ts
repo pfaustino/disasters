@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { WeatherEvent, WeatherTrackPoint } from '../data/types.ts'
-import { GLOBE_RADIUS, latLonToVector3, lerpLongitude } from './geo.ts'
+import { GLOBE_RADIUS, alignUp, latLonToVector3, lerpLongitude } from './geo.ts'
 import { StormLabelPool, weatherGlobeLabel } from './StormLabels.ts'
 
 type Slot = {
@@ -22,14 +22,12 @@ type Slot = {
 const POOL = 48
 const SURFACE_LIFT = 1.004
 const DEBRIS = 6
-const WORLD_Y = new THREE.Vector3(0, 1, 0)
 
 export class TornadoPool {
   readonly group = new THREE.Group()
   enabled = true
   private readonly slots: Slot[]
   private readonly tmpPos = new THREE.Vector3()
-  private readonly tmpUp = new THREE.Vector3()
   private readonly labels: StormLabelPool
   private cursor = 0
 
@@ -148,11 +146,20 @@ export class TornadoPool {
     this.labels.clearKind('tornado')
   }
 
+  reproject(): void {
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i]
+      if (!slot.active) continue
+      this.place(slot, slot.lat, slot.lon)
+    }
+  }
+
   private place(slot: Slot, lat: number, lon: number): void {
+    slot.lat = lat
+    slot.lon = lon
     latLonToVector3(lat, lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
     slot.group.position.copy(this.tmpPos)
-    this.tmpUp.copy(this.tmpPos).normalize()
-    slot.group.quaternion.setFromUnitVectors(WORLD_Y, this.tmpUp)
+    alignUp(slot.group, this.tmpPos)
     this.labels.move(slot.labelId, lat, lon)
   }
 

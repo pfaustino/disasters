@@ -105,6 +105,7 @@ const hud = new Hud(hudRoot, {
     }
   },
   onResetView: () => globe.resetToPacific(),
+  onSurface: (surface) => globe.setSurface(surface),
   onMute: (muted) => {
     void sounds.setMuted(muted).then(() => hud.setMuted(sounds.isMuted()))
   },
@@ -161,6 +162,7 @@ globe.setShowHurricanes(showHurricanes)
 globe.setShowHurricaneLabels(sharedView.labels.hurricanes)
 globe.setShowFires(showFires)
 globe.setShowFireLabels(sharedView.labels.fires)
+if (sharedView.surface === 'map') globe.setSurface('map')
 
 function unlockAudioOnGesture(): void {
   window.removeEventListener('pointerdown', unlockAudioOnGesture)

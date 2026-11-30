@@ -1,5 +1,8 @@
+import type { SurfaceView } from '../globe/geo.ts'
+
 export type SharedView = {
   mode: 'live' | 'week' | 'history'
+  surface: SurfaceView
   minMag: number
   layers: LayerFlags
   labels: LayerFlags
@@ -13,7 +16,7 @@ type LayerFlags = Record<LayerId, boolean>
 
 const MAG_MIN = 2.5
 const MAG_MAX = 9
-const VIEW_KEYS = ['mode', 'mag', 'layers', 'labels', 'aftershocks'] as const
+const VIEW_KEYS = ['mode', 'view', 'mag', 'layers', 'labels', 'aftershocks'] as const
 
 function allOn(): LayerFlags {
   return { earthquakes: true, tornadoes: true, hurricanes: true, fires: true }
@@ -62,6 +65,7 @@ export function readSharedView(search: string = location.search): SharedView {
   const modeParam = params.get('mode')
   return {
     mode: modeParam === 'live' || modeParam === 'week' ? modeParam : 'history',
+    surface: params.get('view') === 'map' ? 'map' : 'globe',
     minMag: parseMag(params.get('mag')),
     layers: parseFlags(params.get('layers')),
     labels: parseFlags(params.get('labels')),
@@ -74,6 +78,7 @@ export function shareUrl(view: SharedView): string {
   const url = new URL(location.href)
   for (let i = 0; i < VIEW_KEYS.length; i += 1) url.searchParams.delete(VIEW_KEYS[i])
   if (view.mode !== 'history') url.searchParams.set('mode', view.mode)
+  if (view.surface === 'map') url.searchParams.set('view', 'map')
   if (Math.abs(view.minMag - MAG_MIN) > 0.001) url.searchParams.set('mag', view.minMag.toFixed(1))
   const layers = encodeFlags(view.layers)
   if (layers != null) url.searchParams.set('layers', layers)

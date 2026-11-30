@@ -3,6 +3,7 @@ import type { QuakeEvent, WeatherEvent } from '../data/types.ts'
 import { cycloneWord } from '../data/weatherParse.ts'
 import { TimelineDensity, type DensityMarks } from './TimelineDensity.ts'
 import { applyViewToLocation, type SharedView } from './viewLink.ts'
+import type { SurfaceView } from '../globe/geo.ts'
 
 export type Mode = 'live' | 'week' | 'history'
 
@@ -14,6 +15,7 @@ export type HudHandlers = {
   onStep: (direction: -1 | 1) => void
   onSeek: (fraction: number) => void
   onResetView: () => void
+  onSurface: (surface: SurfaceView) => void
   onMute: (muted: boolean) => void
   onVolume: (volume: number) => void
   onShowEarthquakes: (show: boolean) => void
@@ -255,6 +257,8 @@ export class Hud {
             <div class="row">
               <button type="button" id="play-toggle" title="Space" aria-keyshortcuts="Space">Pause</button>
               <button type="button" id="reset-view">Pacific view</button>
+              <button type="button" data-surface="globe"${initialView.surface === 'globe' ? ' class="active"' : ''}>Globe</button>
+              <button type="button" data-surface="map"${initialView.surface === 'map' ? ' class="active"' : ''}>Map</button>
             </div>
             <div class="row" role="group" aria-label="Design style">
               <button type="button" data-theme-choice="hud" class="active">Dark HUD</button>
@@ -430,6 +434,13 @@ export class Hud {
     })
     this.playBtn.addEventListener('click', () => handlers.onPlayToggle())
     root.querySelector('#reset-view')?.addEventListener('click', () => handlers.onResetView())
+    root.querySelectorAll<HTMLButtonElement>('[data-surface]').forEach((button) => {
+      button.addEventListener('click', () => {
+        this.setToggleGroup('[data-surface]', button)
+        handlers.onSurface(button.dataset.surface === 'map' ? 'map' : 'globe')
+        this.rememberView()
+      })
+    })
     const followInput = root.querySelector<HTMLInputElement>('#follow-events')
     handlers.onFollowEvents(followInput?.checked ?? false)
     followInput?.addEventListener('change', () => {
@@ -571,9 +582,11 @@ export class Hud {
   private currentView(): SharedView {
     const active = this.root.querySelector<HTMLButtonElement>('[data-mode].active')
     const modeName = active?.dataset.mode
+    const surfaceName = this.root.querySelector<HTMLButtonElement>('[data-surface].active')?.dataset.surface
     const magInput = this.root.querySelector<HTMLInputElement>('#min-mag')
     return {
       mode: modeName === 'live' || modeName === 'week' ? modeName : 'history',
+      surface: surfaceName === 'map' ? 'map' : 'globe',
       minMag: magFromSlider(Number(magInput?.value ?? MAG_SLIDER_MIN)),
       layers: {
         earthquakes: this.inputChecked('#show-quakes'),

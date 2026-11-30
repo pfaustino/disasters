@@ -5,10 +5,14 @@ import { isSequenceDependent } from '../utils/earthquakeClustering.ts'
 import {
   CAMERA_DISTANCE,
   GLOBE_RADIUS,
+  MAP_HEIGHT,
+  MAP_WIDTH,
   PACIFIC_LAT,
   PACIFIC_LON,
   PLACE_CAMERA_DISTANCE,
   latLonToVector3,
+  setSurfaceView,
+  type SurfaceView,
 } from './geo.ts'
 import { FirePool } from './FirePool.ts'
 import { HurricanePool } from './HurricanePool.ts'
@@ -35,6 +39,10 @@ export class Globe {
   readonly weekMarks: WeekMarks
   private readonly scene = new THREE.Scene()
   private readonly pacificPos = new THREE.Vector3()
+  private readonly earth: THREE.Mesh
+  private readonly atmosphere: THREE.Mesh
+  private readonly mapPlane: THREE.Mesh
+  private surface: SurfaceView = 'globe'
   private readonly container: HTMLElement
   private readonly quakeById = new Map<string, QuakeEvent>()
   private readonly raycaster = new THREE.Raycaster()
@@ -50,6 +58,7 @@ export class Globe {
   private readonly sphTo = new THREE.Spherical()
   private readonly sphNow = new THREE.Spherical()
   private looking = false
+  private mapPan = false
   private lookElapsed = 0
   private lookDuration = 1
   private userHolding = false
@@ -92,8 +101,13 @@ export class Globe {
     this.controls.addEventListener('start', this.onControlStart)
     this.controls.addEventListener('end', this.onControlEnd)
 
-    this.scene.add(this.makeEarth())
-    this.scene.add(this.makeAtmosphere())
+    this.earth = this.makeEarth()
+    this.atmosphere = this.makeAtmosphere()
+    this.mapPlane = this.makeMap()
+    this.scene.add(this.earth)
+    this.scene.add(this.atmosphere)
+    this.scene.add(this.mapPlane)
+    this.loadEarthTexture()
 
     this.ripples = new RipplePool()
     this.scene.add(this.ripples.group)
@@ -225,22 +239,68 @@ export class Globe {
   }
 
   resetToPacific(): void {
-    this.cancelLook()
-    this.camera.position.copy(this.pacificPos)
-    this.controls.target.set(0, 0, 0)
-    this.controls.update()
+    this.frameHome()
+  }
+
+  setSurface(next: SurfaceView): void {
+    if (this.surface === next) return
+    this.surface = next
+    setSurfaceView(next)
+    this.earth.visible = next === 'globe'
+    this.atmosphere.visible = next === 'globe'
+    this.mapPlane.visible = next === 'map'
+    this.looking = false
+    this.mapPan = false
+    if (next === 'map') {
+      this.controls.enableRotate = false
+      this.controls.enablePan = true
+      this.controls.minDistance = 0.55
+      this.controls.maxDistance = 6
+      this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN
+      this.controls.touches.ONE = THREE.TOUCH.PAN
+    } else {
+      this.controls.enableRotate = true
+      this.controls.enablePan = false
+      this.controls.minDistance = 1.35
+      this.controls.maxDistance = 6.5
+      this.controls.mouseButtons.LEFT = THREE.MOUSE.ROTATE
+      this.controls.touches.ONE = THREE.TOUCH.ROTATE
+    }
+    this.frameHome()
+    this.reprojectMarks()
   }
 
   lookAtLatLon(lat: number, lon: number): void {
     this.cancelLook()
+    if (this.surface === 'map') {
+      latLonToVector3(lat, lon, GLOBE_RADIUS, this.lookTo)
+      const distance = Math.min(6, Math.max(0.7, this.camera.position.z))
+      this.camera.position.set(this.lookTo.x, this.lookTo.y, distance)
+      this.controls.target.set(this.lookTo.x, this.lookTo.y, 0)
+      this.controls.update()
+      return
+    }
     latLonToVector3(lat, lon, PLACE_CAMERA_DISTANCE, this.camera.position)
     this.controls.target.set(0, 0, 0)
     this.controls.update()
   }
 
-  /** Smooth turn toward a point, keeping the current zoom. A drag cancels it. */
   lookAt(lat: number, lon: number): void {
     if (this.userHolding) return
+    if (this.surface === 'map') {
+      latLonToVector3(lat, lon, GLOBE_RADIUS, this.lookTo)
+      this.lookFrom.set(this.controls.target.x, this.controls.target.y, 0)
+      const dx = this.lookTo.x - this.lookFrom.x
+      const dy = this.lookTo.y - this.lookFrom.y
+      if (Math.hypot(dx, dy) < 0.08) return
+      this.lookTo.set(this.lookTo.x, this.lookTo.y, 0)
+      this.lookElapsed = 0
+      this.lookDuration = 0.55
+      this.mapPan = true
+      this.looking = true
+      return
+    }
+    this.mapPan = false
     this.lookFrom.copy(this.camera.position)
     const radius = this.lookFrom.length()
     if (radius < 0.01) return
@@ -255,6 +315,7 @@ export class Globe {
 
   cancelLook(): void {
     this.looking = false
+    this.mapPan = false
   }
 
   private refreshWeekLabels(): void {
@@ -307,6 +368,15 @@ export class Globe {
     this.lookElapsed += dtSec
     const t = Math.min(1, this.lookElapsed / this.lookDuration)
     const eased = t * t * (3 - 2 * t)
+    if (this.mapPan) {
+      const x = this.lookFrom.x + (this.lookTo.x - this.lookFrom.x) * eased
+      const y = this.lookFrom.y + (this.lookTo.y - this.lookFrom.y) * eased
+      const z = this.camera.position.z
+      this.camera.position.set(x, y, z)
+      this.controls.target.set(x, y, 0)
+      if (t >= 1) this.looking = false
+      return
+    }
     this.sphFrom.setFromVector3(this.lookFrom)
     this.sphTo.setFromVector3(this.lookTo)
     let dTheta = this.sphTo.theta - this.sphFrom.theta
@@ -386,21 +456,66 @@ export class Globe {
   }
 
   private makeEarth(): THREE.Mesh {
-    const geometry = new THREE.SphereGeometry(GLOBE_RADIUS, 96, 64)
-    const material = new THREE.MeshBasicMaterial({ color: 0x1a3d5c })
-    const earth = new THREE.Mesh(geometry, material)
+    return new THREE.Mesh(
+      new THREE.SphereGeometry(GLOBE_RADIUS, 96, 64),
+      new THREE.MeshBasicMaterial({ color: 0x1a3d5c }),
+    )
+  }
 
+  private makeMap(): THREE.Mesh {
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(MAP_WIDTH, MAP_HEIGHT),
+      new THREE.MeshBasicMaterial({ color: 0x1a3d5c }),
+    )
+    mesh.visible = false
+    return mesh
+  }
+
+  private loadEarthTexture(): void {
+    const materials: THREE.MeshBasicMaterial[] = []
+    if (this.earth.material instanceof THREE.MeshBasicMaterial) materials.push(this.earth.material)
+    if (this.mapPlane.material instanceof THREE.MeshBasicMaterial) materials.push(this.mapPlane.material)
     const loader = new THREE.TextureLoader()
     const url = `${import.meta.env.BASE_URL}textures/earth.jpg`
     loader.load(url, (texture) => {
       texture.colorSpace = THREE.SRGBColorSpace
       texture.anisotropy = this.renderer.capabilities.getMaxAnisotropy()
-      material.map = texture
-      material.color.setHex(0xffffff)
-      material.needsUpdate = true
+      for (let i = 0; i < materials.length; i += 1) {
+        const material = materials[i]
+        material.map = texture
+        material.color.setHex(0xffffff)
+        material.needsUpdate = true
+      }
     })
+  }
 
-    return earth
+  private frameHome(): void {
+    this.cancelLook()
+    if (this.surface === 'map') {
+      latLonToVector3(PACIFIC_LAT, PACIFIC_LON, GLOBE_RADIUS, this.lookTo)
+      this.camera.position.set(this.lookTo.x, this.lookTo.y, 2.4)
+      this.controls.target.set(this.lookTo.x, this.lookTo.y, 0)
+      this.controls.update()
+      return
+    }
+    this.camera.position.copy(this.pacificPos)
+    this.controls.target.set(0, 0, 0)
+    this.controls.update()
+  }
+
+  private reprojectMarks(): void {
+    this.ripples.reproject()
+    this.stormLabels.reproject()
+    this.tornadoes.reproject()
+    this.hurricanes.reproject()
+    this.fires.reproject()
+    this.arcs.reproject()
+    if (this.weekEvents) {
+      this.weekMarks.set(this.weekEvents, this.ripples.hideDependents)
+      this.refreshWeekLabels()
+      return
+    }
+    this.labels.reproject()
   }
 
   private makeAtmosphere(): THREE.Mesh {
@@ -456,7 +571,7 @@ export class Globe {
   private onPinchEnd = (event: TouchEvent): void => {
     if (event.touches.length >= 2) return
     this.pinching = false
-    this.controls.enableRotate = true
+    this.controls.enableRotate = this.surface === 'globe'
   }
 
   private onResize = (): void => {

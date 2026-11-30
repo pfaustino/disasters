@@ -1,6 +1,6 @@
 import * as THREE from 'three'
 import type { WeatherEvent } from '../data/types.ts'
-import { GLOBE_RADIUS, latLonToVector3 } from './geo.ts'
+import { GLOBE_RADIUS, alignUp, latLonToVector3 } from './geo.ts'
 import { StormLabelPool, weatherGlobeLabel } from './StormLabels.ts'
 import { sampleTrack } from './TornadoPool.ts'
 
@@ -19,19 +19,19 @@ type Slot = {
   phase: number
   track: WeatherEvent['track']
   labelId: number
+  lat: number
+  lon: number
 }
 
 const POOL = 40
 const SURFACE_LIFT = 1.006
 const SMOKE = 3
-const WORLD_Y = new THREE.Vector3(0, 1, 0)
 
 export class FirePool {
   readonly group = new THREE.Group()
   enabled = true
   private readonly slots: Slot[]
   private readonly tmpPos = new THREE.Vector3()
-  private readonly tmpUp = new THREE.Vector3()
   private readonly labels: StormLabelPool
   private cursor = 0
 
@@ -107,6 +107,8 @@ export class FirePool {
         phase: 0,
         track: null,
         labelId: -1,
+        lat: 0,
+        lon: 0,
       })
     }
   }
@@ -165,11 +167,20 @@ export class FirePool {
     this.labels.clearKind('fire')
   }
 
+  reproject(): void {
+    for (let i = 0; i < this.slots.length; i += 1) {
+      const slot = this.slots[i]
+      if (!slot.active) continue
+      this.place(slot, slot.lat, slot.lon)
+    }
+  }
+
   private place(slot: Slot, lat: number, lon: number): void {
+    slot.lat = lat
+    slot.lon = lon
     latLonToVector3(lat, lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
     slot.group.position.copy(this.tmpPos)
-    this.tmpUp.copy(this.tmpPos).normalize()
-    slot.group.quaternion.setFromUnitVectors(WORLD_Y, this.tmpUp)
+    alignUp(slot.group, this.tmpPos)
     this.labels.move(slot.labelId, lat, lon)
   }
 

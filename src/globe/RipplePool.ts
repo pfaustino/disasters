@@ -5,6 +5,7 @@ import {
   GLOBE_RADIUS,
   depthToColor,
   depthToOpacity,
+  faceOutward,
   latLonToVector3,
   magToLifetime,
   magToRadius,
@@ -23,6 +24,8 @@ type Slot = {
   lifetime: number
   maxScale: number
   startOpacity: number
+  lat: number
+  lon: number
 }
 
 const POOL_BLIPS = 96
@@ -96,6 +99,11 @@ export class RipplePool {
     for (const slot of this.rings) this.deactivate(slot)
   }
 
+  reproject(): void {
+    this.reprojectPool(this.blips)
+    this.reprojectPool(this.rings)
+  }
+
   private makePool(count: number, geometry: THREE.BufferGeometry, renderOrder: number): Slot[] {
     const slots: Slot[] = []
     for (let i = 0; i < count; i += 1) {
@@ -122,6 +130,8 @@ export class RipplePool {
         lifetime: 1,
         maxScale: 0.05,
         startOpacity: 0.8,
+        lat: 0,
+        lon: 0,
       })
     }
     return slots
@@ -140,8 +150,10 @@ export class RipplePool {
     const lat = event.lat + (jitter?.lat ?? 0)
     const lon = event.lon + (jitter?.lon ?? 0)
     latLonToVector3(lat, lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
+    slot.lat = lat
+    slot.lon = lon
     slot.mesh.position.copy(this.tmpPos)
-    slot.mesh.lookAt(0, 0, 0)
+    faceOutward(slot.mesh, this.tmpPos)
     slot.mesh.userData.quakeId = event.id
     slot.expand = !dependent
     slot.dependent = dependent
@@ -202,6 +214,16 @@ export class RipplePool {
   private dropDependents(pool: Slot[]): void {
     for (let i = 0; i < pool.length; i += 1) {
       if (pool[i].active && pool[i].dependent) this.deactivate(pool[i])
+    }
+  }
+
+  private reprojectPool(pool: Slot[]): void {
+    for (let i = 0; i < pool.length; i += 1) {
+      const slot = pool[i]
+      if (!slot.active) continue
+      latLonToVector3(slot.lat, slot.lon, GLOBE_RADIUS * SURFACE_LIFT, this.tmpPos)
+      slot.mesh.position.copy(this.tmpPos)
+      faceOutward(slot.mesh, this.tmpPos)
     }
   }
 
