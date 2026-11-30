@@ -50,7 +50,7 @@ let maxMag = Number.NEGATIVE_INFINITY
 let deathsShown = 0
 let showQuakes = sharedView.layers.earthquakes
 let hideAftershocks = sharedView.hideAftershocks
-let followEvents = false
+let followEvents = sharedView.follow
 let followUntil = 0
 let showTornadoes = sharedView.layers.tornadoes
 let showHurricanes = sharedView.layers.hurricanes
@@ -152,7 +152,11 @@ const hud = new Hud(hudRoot, {
 }, sharedView)
 
 hud.setShowDeaths(false)
-hud.setMuted(false)
+playback.speed = sharedView.speed
+void sounds.setVolume(sharedView.volume).then(async () => {
+  if (sharedView.muted) await sounds.setMuted(true)
+  hud.setMuted(sounds.isMuted())
+})
 globe.setShowEarthquakes(showQuakes)
 globe.setShowMagLabels(sharedView.labels.earthquakes)
 globe.setHideAftershocks(hideAftershocks)
@@ -167,6 +171,7 @@ if (sharedView.surface === 'map') globe.setSurface('map')
 function unlockAudioOnGesture(): void {
   window.removeEventListener('pointerdown', unlockAudioOnGesture)
   window.removeEventListener('keydown', unlockAudioOnGesture)
+  if (sharedView.muted) return
   void sounds.setMuted(false).then(() => hud.setMuted(sounds.isMuted()))
 }
 window.addEventListener('pointerdown', unlockAudioOnGesture)

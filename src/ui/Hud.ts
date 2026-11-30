@@ -61,19 +61,21 @@ type TimeZoneChoice = (typeof TIME_ZONES)[number]['id']
 function readStoredTimeZone(): TimeZoneChoice {
   try {
     const stored = localStorage.getItem(TIME_ZONE_KEY)
-    if (stored && TIME_ZONES.some((zone) => zone.id === stored)) return stored as TimeZoneChoice
+    if (isTimeZoneChoice(stored)) return stored
   } catch {
     /* private mode */
   }
   return 'UTC'
 }
 
-function readStoredFollow(): boolean {
-  try {
-    return localStorage.getItem(FOLLOW_KEY) === '1'
-  } catch {
-    return false
-  }
+function isTimeZoneChoice(value: string | null): value is TimeZoneChoice {
+  return value != null && TIME_ZONES.some((zone) => zone.id === value)
+}
+
+function volumeFraction(raw: string | undefined): number {
+  const value = Number(raw)
+  if (!Number.isFinite(value)) return 0.8
+  return Math.min(100, Math.max(0, Math.round(value))) / 100
 }
 
 function writeStoredFollow(follow: boolean): void {
@@ -211,6 +213,8 @@ export class Hud {
 
   constructor(root: HTMLElement, handlers: HudHandlers, initialView: SharedView) {
     this.root = root
+    this.timeZoneId = isTimeZoneChoice(initialView.timeZone) ? initialView.timeZone : readStoredTimeZone()
+    this.muted = initialView.muted
     this.showQuakes = initialView.layers.earthquakes
     this.showTornadoes = initialView.layers.tornadoes
     this.showHurricanes = initialView.layers.hurricanes
@@ -251,8 +255,8 @@ export class Hud {
               <input id="min-mag" type="range" min="25" max="90" step="1" value="${Math.round(initialView.minMag * 10)}" aria-label="Minimum magnitude" />
             </label>
             <label class="slider-row">
-              <span id="speed-readout">1×</span>
-              <input id="speed" type="range" min="0" max="1000" step="1" value="253" aria-label="Playback speed" />
+              <span id="speed-readout">${formatSpeed(initialView.speed)}</span>
+              <input id="speed" type="range" min="0" max="1000" step="1" value="${sliderFromSpeed(initialView.speed)}" aria-label="Playback speed" />
             </label>
             <div class="row">
               <button type="button" id="play-toggle" title="Space" aria-keyshortcuts="Space">Pause</button>
@@ -261,19 +265,19 @@ export class Hud {
               <button type="button" data-surface="map"${initialView.surface === 'map' ? ' class="active"' : ''}>Map</button>
             </div>
             <div class="row" role="group" aria-label="Design style">
-              <button type="button" data-theme-choice="hud" class="active">Dark HUD</button>
-              <button type="button" data-theme-choice="neobrutal">Neo-brutalism</button>
+              <button type="button" data-theme-choice="hud"${initialView.theme === 'hud' ? ' class="active"' : ''}>Dark HUD</button>
+              <button type="button" data-theme-choice="neobrutal"${initialView.theme === 'neobrutal' ? ' class="active"' : ''}>Neo-brutalism</button>
             </div>
             <label class="check">
-              <input id="follow-events" type="checkbox"${readStoredFollow() ? ' checked' : ''} />
+              <input id="follow-events" type="checkbox"${checkedAttr(initialView.follow)} />
               Follow events
             </label>
             <p class="note keys">Space pause/play. While paused, ← → previous/next event. Follow events turns the globe toward each new one.</p>
             <div class="row sound-row">
-              <button type="button" id="mute-toggle" class="active" aria-pressed="false">Sound on</button>
+              <button type="button" id="mute-toggle" class="${initialView.muted ? '' : 'active'}" aria-pressed="${initialView.muted ? 'true' : 'false'}">${initialView.muted ? 'Sound off' : 'Sound on'}</button>
               <label class="volume">
                 Volume
-                <input id="volume" type="range" min="0" max="100" value="80" />
+                <input id="volume" type="range" min="0" max="100" value="${Math.round(initialView.volume * 100)}" />
               </label>
             </div>
             <div class="layer-grid" role="group" aria-label="Disaster layers">
@@ -402,7 +406,6 @@ export class Hud {
     const magReadout = root.querySelector<HTMLElement>('#mag-readout')
     const speedInput = root.querySelector<HTMLInputElement>('#speed')
     const speedReadout = root.querySelector<HTMLElement>('#speed-readout')
-    if (speedInput) speedInput.value = String(sliderFromSpeed(1))
     const publishMag = () => {
       if (!magInput || !magReadout) return
       const mag = magFromSlider(Number(magInput.value))
@@ -415,21 +418,24 @@ export class Hud {
       const speed = speedFromSlider(Number(speedInput.value))
       speedReadout.textContent = formatSpeed(speed)
       handlers.onSpeed(speed)
+      this.rememberView()
     }
     magInput?.addEventListener('input', () => {
       if (!magInput || !magReadout) return
       magReadout.textContent = formatMagThreshold(magFromSlider(Number(magInput.value)))
+      this.rememberView()
     })
     magInput?.addEventListener('change', publishMag)
     speedInput?.addEventListener('input', publishSpeed)
-    const theme = readStoredTheme()
-    applyTheme(theme)
+    applyTheme(initialView.theme)
+    writeStoredFollow(initialView.follow)
+    writeStoredTimeZone(this.timeZoneId)
     root.querySelectorAll<HTMLButtonElement>('[data-theme-choice]').forEach((button) => {
-      button.classList.toggle('active', button.dataset.themeChoice === theme)
       button.addEventListener('click', () => {
         const next = button.dataset.themeChoice === 'neobrutal' ? 'neobrutal' : 'hud'
         applyTheme(next)
         this.setToggleGroup('[data-theme-choice]', button)
+        this.rememberView()
       })
     })
     this.playBtn.addEventListener('click', () => handlers.onPlayToggle())
@@ -447,6 +453,7 @@ export class Hud {
       const follow = followInput.checked
       writeStoredFollow(follow)
       handlers.onFollowEvents(follow)
+      this.rememberView()
     })
     window.addEventListener('keydown', (event) => this.onKeyDown(event, handlers))
     this.muteBtn.addEventListener('click', () => {
@@ -455,6 +462,7 @@ export class Hud {
     root.querySelector<HTMLInputElement>('#volume')?.addEventListener('input', (event) => {
       const target = event.target as HTMLInputElement
       handlers.onVolume(Number(target.value) / 100)
+      this.rememberView()
     })
     root.querySelector<HTMLInputElement>('#show-quakes')?.addEventListener('change', (event) => {
       const target = event.target as HTMLInputElement
@@ -564,6 +572,7 @@ export class Hud {
         writeStoredTimeZone(this.timeZoneId)
         this.setClock(this.clockMs)
         if (this.shownEvent) this.showEvent(this.shownEvent)
+        this.rememberView()
       })
     }
 
@@ -588,6 +597,7 @@ export class Hud {
       mode: modeName === 'live' || modeName === 'week' ? modeName : 'history',
       surface: surfaceName === 'map' ? 'map' : 'globe',
       minMag: magFromSlider(Number(magInput?.value ?? MAG_SLIDER_MIN)),
+      speed: speedFromSlider(Number(this.root.querySelector<HTMLInputElement>('#speed')?.value ?? sliderFromSpeed(1))),
       layers: {
         earthquakes: this.inputChecked('#show-quakes'),
         tornadoes: this.inputChecked('#show-tornadoes'),
@@ -601,6 +611,11 @@ export class Hud {
         fires: this.inputChecked('#show-fire-labels'),
       },
       hideAftershocks: this.inputChecked('#hide-aftershocks'),
+      theme: this.root.querySelector<HTMLButtonElement>('[data-theme-choice].active')?.dataset.themeChoice === 'neobrutal' ? 'neobrutal' : 'hud',
+      follow: this.inputChecked('#follow-events'),
+      muted: this.muted,
+      volume: volumeFraction(this.root.querySelector<HTMLInputElement>('#volume')?.value),
+      timeZone: this.timeZoneId,
     }
   }
 
@@ -704,6 +719,7 @@ export class Hud {
     this.muteBtn.textContent = muted ? 'Sound off' : 'Sound on'
     this.muteBtn.classList.toggle('active', !muted)
     this.muteBtn.setAttribute('aria-pressed', muted ? 'true' : 'false')
+    this.rememberView()
   }
 
   setStatus(text: string): void {
@@ -933,14 +949,6 @@ export class Hud {
 
 type ThemeId = 'hud' | 'neobrutal'
 const THEME_KEY = 'world-disasters-theme'
-
-function readStoredTheme(): ThemeId {
-  try {
-    return localStorage.getItem(THEME_KEY) === 'neobrutal' ? 'neobrutal' : 'hud'
-  } catch {
-    return 'hud'
-  }
-}
 
 function applyTheme(theme: ThemeId): void {
   document.documentElement.dataset.theme = theme

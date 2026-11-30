@@ -7,7 +7,10 @@
     <title>World Disasters</title>
     <script>
       try {
-        if (localStorage.getItem('world-disasters-theme') === 'neobrutal') {
+        const theme = new URLSearchParams(location.search).get('theme')
+        if (theme === 'neobrutal' || theme === 'hud') {
+          document.documentElement.dataset.theme = theme
+        } else if (localStorage.getItem('world-disasters-theme') === 'neobrutal') {
           document.documentElement.dataset.theme = 'neobrutal'
         }
       } catch (error) {}
